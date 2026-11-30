@@ -4,9 +4,25 @@ import { createPostgresDb } from './db-postgres';
 import { createSupabaseStorage, supabaseAdmin, type FileStorage } from './storage';
 import { AppError } from './errors';
 import type { Ctx } from './context';
+import { createOpenAITranscriber, type Transcriber } from './voice/transcriber';
 
 let db: Db | undefined;
 let storage: FileStorage | undefined;
+let transcriber: Transcriber | undefined;
+
+let transcriberOverride: Transcriber | undefined;
+/** Tests use a fake speech-to-text. */
+export function setTranscriberForTests(t: Transcriber) { transcriberOverride = t; }
+
+export function getTranscriber(): Transcriber {
+  if (transcriberOverride) return transcriberOverride;
+  if (!transcriber) {
+    const key = process.env.OPENAI_API_KEY;
+    if (!key) throw new AppError('CONFLICT', 'OPENAI_API_KEY is not set (put it in the .env file at the repo root)');
+    transcriber = createOpenAITranscriber(key);
+  }
+  return transcriber;
+}
 
 export function getDb(): Db {
   if (!db) {

@@ -84,6 +84,7 @@ insert into project_members values ('${IDS.project}', '${id}', '${role}');`).joi
 export const fakeStorage: FileStorage = {
   createUploadUrl: async (path) => ({ url: `https://storage.test/upload/${path}`, token: 't' }),
   createDownloadUrl: async (path) => `https://storage.test/download/${path}`,
+  download: async (path) => ({ data: new TextEncoder().encode(`audio:${path}`).buffer as ArrayBuffer, contentType: 'audio/wav' }),
 };
 
 export const as = (db: Db, userId: string, actorType: 'user' | 'ai' = 'user'): Ctx => ({ db, userId, actorType, storage: fakeStorage });

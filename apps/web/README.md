@@ -10,6 +10,7 @@ lib/services/      the real logic: places, evidence, records, tasks, documents
 lib/workflow.ts    workflow engine: every rule comes from the workflow definition
 lib/db.ts          tiny database interface (Supabase Postgres in production, PGlite in tests)
 lib/storage.ts     file storage behind one interface (Supabase Storage now, R2 possible later)
+lib/voice/         speech-to-text (Whisper, behind an interface), fixed voice commands, spoken replies
 test/              acceptance tests: the D214A demo, edge cases, permissions, HTTP
 ```
 
@@ -28,6 +29,7 @@ Rules that hold everywhere:
 | Method | Path | What it does |
 |---|---|---|
 | GET | `/api/health` | No sign-in. Checks the deployment. |
+| GET | `/api/me` | The signed-in user and their projects, with role. |
 | GET | `/api/projects/:p/locations?q=` | Find a room by spoken name or QR value. Without `q`: the whole location tree and assets. |
 | GET | `/api/projects/:p/assets?q=&locationId=` | Find a door or panel. Each match says if it is in the active room. |
 | POST | `/api/projects/:p/evidence/upload-url` | `{clientId, contentType}` -> signed URL to upload a photo or audio file. |
@@ -45,6 +47,7 @@ Rules that hold everywhere:
 | POST | `/api/records/:id/evidence/unlink` | Remove evidence from a record (reviewers). History keeps the old link. |
 | POST | `/api/records/:id/relink` | Move the record to another door or room. |
 | POST | `/api/records/:id/submit` | Check the draft is complete and log the submission. |
+| POST | `/api/projects/:p/voice` | One voice turn from the glasses (phase 2): `{mode: capture\|ask\|answer, voiceEvidenceId, photoEvidenceId?, locationId, assetId?, recordClientId?, recordId?}`. Transcribes the saved voice note (Whisper), then creates the draft / answers the question / fills the missing field. Returns `{transcript, intent, message: {speak, display}, recordId?, missingFields?}`. |
 
 Deficiency events (from `config/workflows/deficiency.json`):
 `request_evidence`, `evidence_added`, `dismiss`, `approve`, `submit_repair`, `accept_repair`, `request_rework`, `reopen`.
@@ -59,6 +62,7 @@ npm run db:setup     # migrations + demo data + workflows (safe to run again)
 npm run db:users     # four demo users; passwords go to seed/.demo-users.json
 npm run dev          # API on http://localhost:3000
 npm run smoke        # in a second terminal: the whole D214A demo against your real Supabase
+npm run smoke:voice  # phase 2: does what the iPhone does, with a recorded sentence and real Whisper
 ```
 
 ## Tests

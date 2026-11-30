@@ -74,3 +74,15 @@ export const RecordsQuery = z.object({
 
 export const PlaceQuery = z.object({ q: z.string().optional(), locationId: guid.optional() });
 export const ScopeQuery = z.object({ locationId: guid.optional(), assetId: guid.optional() });
+
+export const VoiceBody = z.object({
+  mode: z.enum(['capture', 'ask', 'answer']),
+  voiceEvidenceId: guid,
+  photoEvidenceId: guid.optional(),
+  locationId: guid,
+  assetId: guid.optional(),
+  locationSource: z.enum(['voice_confirmed', 'qr_scanned', 'camera_suggested_confirmed', 'reviewer_corrected']).optional(),
+  recordClientId: guid.optional(),
+  recordId: guid.optional(),
+  type: z.string().optional(),
+});

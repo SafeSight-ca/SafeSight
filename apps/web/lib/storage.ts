@@ -5,6 +5,8 @@ import { AppError } from './errors';
 export interface FileStorage {
   createUploadUrl(path: string): Promise<{ url: string; token?: string }>;
   createDownloadUrl(path: string, expiresInSeconds?: number): Promise<string>;
+  /** Reads a stored file (used to send voice notes to speech-to-text). */
+  download(path: string): Promise<{ data: ArrayBuffer; contentType: string }>;
 }
 
 export const EVIDENCE_BUCKET = 'evidence';
@@ -35,6 +37,11 @@ export function createSupabaseStorage(client: SupabaseClient): FileStorage {
       const { data, error } = await bucket().createSignedUrl(path, expiresInSeconds);
       if (error || !data) throw new AppError('NOT_FOUND', `file not found: ${path}`);
       return data.signedUrl;
+    },
+    async download(path) {
+      const { data, error } = await bucket().download(path);
+      if (error || !data) throw new AppError('NOT_FOUND', `file not found: ${path}`);
+      return { data: await data.arrayBuffer(), contentType: data.type || 'application/octet-stream' };
     },
   };
 }

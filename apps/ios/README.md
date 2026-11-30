@@ -1,20 +1,93 @@
-# apps/ios: field client (build phases 2, 5 and 6)
+# apps/ios: SafeSight on the Meta glasses (phase 2)
 
-Native iOS (Swift) app that drives the Meta glasses through the Wearables Device Access
-Toolkit (https://github.com/meta/meta-wearables-dat-ios). Not created yet. Create the Xcode
-project here on your Mac.
+A native iOS app that drives your Meta glasses through the Wearables Device Access
+Toolkit (DAT 1.1.0). Phase 2 has fixed commands; the AI agent arrives in phase 4.
 
-Planned structure:
+| On the glasses | What happens |
+|---|---|
+| **Capture button, short press** (or **Capture** on the phone) | Photo on the glasses. You hear "Photo. Go ahead." Say what is wrong. A draft deficiency is saved and you hear "Saved. Door D214A: the closer is missing." |
+| **Capture button, double press** (or **Ask**) | You hear "Go ahead." Ask "What is still open here?" or "What do I need to do here?" |
+| Nothing said, or no door picked | The photo is still saved, and you hear ONE question ("What is wrong?" / "Which door is this?"). Answer right away. |
+
+The room and door are picked on the phone for now. Every reply is spoken through the
+glasses (audio-first); the phone screen shows the same text.
+
+## What you need
+
+- Mac with **Xcode 26.4 or newer** (Xcode > About Xcode). iPhone with **iOS 17.2 or newer**.
+- Meta glasses (Ray-Ban Meta Gen 1 or Gen 2 work), updated in the Meta AI app.
+- **Developer Mode** in the Meta AI app: Settings > App Info > tap the version number
+  5 times > turn on Developer Mode > Enable. (No Developer Center app is needed for this.)
+- [XcodeGen](https://github.com/yonaskolb/XcodeGen): `brew install xcodegen`
+
+## Set up (once)
+
+```bash
+cd apps/ios
+cp Config/Local.xcconfig.example Config/Local.xcconfig   # then edit it (see below)
+xcodegen generate                                          # creates SafeSight.xcodeproj
+open SafeSight.xcodeproj
+```
+
+In `Config/Local.xcconfig` set:
+- `DEVELOPMENT_TEAM`: your Apple Team ID.
+- `SAFESIGHT_BUNDLE_ID`: any unique ID, for example `ca.safesight.field.khashayar`.
+- `API_BASE_URL`: where the phone finds the API (next section). Write `//` as `/$()/`.
+- `SUPABASE_URL` and `SUPABASE_ANON_KEY` are already filled in (publishable key only).
+
+Then in Xcode: pick your iPhone as the run target and press Run. The first time, iOS asks
+you to trust the developer: iPhone Settings > General > VPN & Device Management.
+
+## Where the API runs
+
+**Option A, your Mac (quickest).** iPhone and Mac on the same Wi-Fi. On the Mac, in the
+repo: `npm install`, copy your `.env` from Windows, then `npm run dev:lan`. Find the Mac's
+IP in System Settings > Wi-Fi > Details, and set `API_BASE_URL = http:/$()/<that IP>:3000`.
+University Wi-Fi (eduroam) often blocks phone-to-laptop traffic. If the app says "Can't
+reach the SafeSight server", turn on your iPhone's Personal Hotspot and join it from the Mac.
+
+**Option B, Vercel (works anywhere).** Deploy `apps/web` (see apps/web/README.md) and set
+`API_BASE_URL = https:/$()/<your-app>.vercel.app`.
+
+The server needs `OPENAI_API_KEY` in `.env` for speech-to-text.
+
+## First run on the phone
+
+1. Sign in as **Worker A** (password in `seed/.demo-users.json` on your computer).
+2. **Connect to Meta AI**: the Meta AI app opens; approve SafeSight; it returns to SafeSight.
+3. **Start**: the app turns on the glasses microphone, then the glasses camera.
+   Meta AI may ask you to allow camera access for SafeSight. Allow it.
+4. Pick **Room 214** and door **D214A**. Press the capture button on the glasses and say
+   "The closer is missing."
+5. Check: `npm run smoke` / the dashboard (phase 3) / Supabase table `records`.
+
+## How the code is organized
 
 ```
-Glasses/   Device Access Toolkit: camera, microphone, audio out, display (later)
-Audio/     record short clips, voice-activity detection, Whisper upload, text-to-speech replies
-Capture/   photo + note capture, QR scan, local save with a client-generated ID
-Session/   active room and asset, sign-in
-Messages/  renders Message { speak, display? } to the glasses and the phone screen
-Sync/      local queue and retry (build phase 7)
+SafeSight/App/      SafeSightApp (launch, URL callback), AppConfig, FieldModel (the capture/ask flow)
+SafeSight/Glasses/  GlassesController: registration, session, camera wake-up, photos, capture button
+SafeSight/Audio/    VoiceRecorder (glasses mic over Bluetooth HFP, stops on silence), Speaker (replies)
+SafeSight/API/      AuthService (Supabase sign-in, Keychain), APIClient (uploads, /voice), Models
+SafeSight/Views/    SignInView, FieldView
+project.yml         XcodeGen spec (the .xcodeproj is generated and not committed)
 ```
 
-Audio-first: every reply is spoken. The display (Ray-Ban Display) only adds a short label.
-Your current Gen 2 glasses have no display, so build and test the spoken path first.
-Keep the glasses code behind one interface so the phone can stand in for it.
+Rules from Meta's docs and samples that the code follows:
+- The microphone route (Bluetooth HFP) is set up **before** the glasses camera starts.
+- A cold camera wakes only with a video stream; the app streams briefly at the lowest
+  setting, starts the still-photo capability, then stops the stream. Stream and photo
+  cannot run together.
+- Still photos and the capture button are **experimental** in DAT 1.1.0: fine for
+  development and beta channels, not for a public release yet. The phone buttons always work.
+- The glasses must be registered with Meta AI before a session can start.
+
+## When something does not work
+
+| You see | Try |
+|---|---|
+| Build error in Xcode | Copy the full error text and send it to Claude. |
+| "Not connected to Meta AI" after approving | Developer Mode must be on; open SafeSight from the Meta AI callback, not by hand. |
+| "Waiting for glasses" | Glasses on, connected in the Meta AI app, not in the case. |
+| Capture button does nothing | Normal for some setups (experimental). Use the phone buttons. |
+| "Can't reach the SafeSight server" | Check `API_BASE_URL`, same Wi-Fi, or use the hotspot / Vercel. |
+| Replies come from the phone speaker | The glasses mic route did not connect; stop and start the glasses. |

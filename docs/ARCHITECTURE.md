@@ -19,7 +19,8 @@ tools in `packages/tools`. Dashboard (Next.js) uses the same backend.
 | Database and auth | Supabase Postgres + Supabase Auth, roles: worker, reviewer, assignee, admin |
 | Files | Supabase Storage or Cloudflare R2 (decide in phase 1; hide it behind one module) |
 | Document search | pgvector + Postgres full-text, filter by current revision first |
-| Speech to text | Whisper |
+| Speech to text | Whisper (OpenAI API, called by the backend; the key never reaches the phone) |
+| Spoken replies | iOS speech synthesis, through the glasses speakers over Bluetooth HFP |
 | Agent | Vercel AI SDK `ToolLoopAgent`, model switchable through the AI Gateway |
 
 ## Design rules
@@ -51,3 +52,14 @@ tools in `packages/tools`. Dashboard (Next.js) uses the same backend.
 | `needs_evidence` → ? | New event `evidence_added`: needs_evidence → draft | The spec lists no way back after the worker sends the photo. Check this is what you want. |
 | (not in spec) | `evidence_requests` table | Stores the "send a clearer photo" request shown to the worker. |
 | (not in spec) | `Message { speak, display? }` on every tool result | Audio-first for glasses without a display. |
+
+## Voice turn (phase 2)
+
+1. Capture button (or phone button) -> the glasses take a photo while the phone says "Go ahead".
+2. The phone records from the glasses microphone (HFP) until the wearer stops talking.
+3. Photo and voice note are uploaded and saved as evidence FIRST (capture first).
+4. `POST /api/projects/:p/voice` transcribes the note (Whisper, with the room's door tags as
+   a hint), then creates the draft, answers the question, or fills the one missing field.
+5. The reply `{speak, display}` is spoken on the glasses and shown on the phone.
+
+Whisper sometimes "hears" words in silence ("Thank you."); those are treated as nothing said.

@@ -7,7 +7,7 @@ spec: the glasses come early because they are the part with the most unknowns.
 |---|---|---|
 | 0 | Repo, schema, seed data, workflow file, tool contracts, database tests **(done in the first commit)** | `npm run check` passes |
 | 1 | Backend: Next.js API, Supabase Auth, file storage, role-checked transitions, document search **(done 2026-11-30: `npm run smoke` passes on the Supabase project)** | A record with a photo can be created, linked to room and door, moved through the deficiency lifecycle by role, and every change is in History |
-| 2 | **Glasses slice (Gen 2, no display):** iOS app + Device Access Toolkit. Voice and photo in, Whisper, backend, spoken reply. Fixed commands, no agent yet | Say "capture this, the closer is missing" on the glasses: a draft record with photo and transcript appears, and you hear "Saved" |
+| 2 | **Glasses slice (Gen 2, no display):** iOS app + Device Access Toolkit. Voice and photo in, Whisper, backend, spoken reply. Fixed commands, no agent yet **(backend done and tested; iOS app written, not yet built on the Mac)** | Say "capture this, the closer is missing" on the glasses: a draft record with photo and transcript appears, and you hear "Saved" |
 | 3 | Dashboard: review queue, record page, approve, assign, request photo, verify, close | A reviewer runs a draft through the full lifecycle by hand |
 | 4 | Agent in text, then connected to the voice path. 11 tools, rules, evals | Typed demo conversations pass in `evals/`, then pass by voice |
 | 5 | Full demo hands-free on Gen 2 (audio-first), two users on two visits | The whole door D214A scenario runs without touching a screen |
@@ -27,7 +27,7 @@ spec: the glasses come early because they are the part with the most unknowns.
 ## Open decisions
 
 - [ ] File storage: Supabase Storage or Cloudflare R2.
-- [ ] Text-to-speech service for spoken replies.
+- [x] Text-to-speech: iOS AVSpeechSynthesizer for now (no service needed). Revisit for a more natural voice.
 - [ ] Agent model (default: Claude through the AI Gateway).
 - [ ] Which records workers may file directly; how an urgent hazard reaches a supervisor at once.
 - [ ] Photo and voice-note retention period.
