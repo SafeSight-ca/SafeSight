@@ -1,0 +1,20 @@
+node_modules/
+.env
+.env.*
+!.env.example
+.DS_Store
+Thumbs.db
+*.log
+# Supabase CLI
+supabase/.temp/
+supabase/.branches/
+# Next.js / Vercel
+.next/
+.vercel/
+out/
+# Xcode
+xcuserdata/
+DerivedData/
+*.xcuserstate
+# Demo credentials printed by seed/create-demo-users.mjs
+seed/.demo-users*

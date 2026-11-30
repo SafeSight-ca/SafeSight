@@ -1,0 +1,19 @@
+{
+  "name": "safesight",
+  "private": true,
+  "version": "0.1.0",
+  "description": "SafeSight field AI: smart-glasses assistant for construction crews",
+  "type": "module",
+  "workspaces": ["packages/*"],
+  "scripts": {
+    "validate:workflows": "node scripts/validate-workflows.mjs",
+    "test:db": "node scripts/test-db.mjs",
+    "typecheck": "npm run typecheck --workspace @safesight/tools",
+    "check": "npm run validate:workflows && npm run test:db && npm run typecheck"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.3.0",
+    "@supabase/supabase-js": "^2.45.0",
+    "typescript": "^5.6.0"
+  }
+}
