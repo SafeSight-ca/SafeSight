@@ -6,6 +6,9 @@ import { fileURLToPath } from 'node:url';
 
 const dir = join(dirname(fileURLToPath(import.meta.url)), '..', 'config', 'workflows');
 const ROLES = new Set(['worker', 'reviewer', 'assignee', 'admin']);
+const EFFECTS = new Set(['create_action', 'complete_action', 'reopen_action', 'create_evidence_request', 'fulfil_evidence_request', 'cancel_evidence_requests']);
+const PARTIES = new Set(['action_owner', 'evidence_request_assignee', 'record_creator']);
+const REQUIRES = /^(instruction|reason|owner_id|due_date|evidence|evidence:(original|repair|requested_view|supporting))$/;
 const errors = [];
 
 for (const file of readdirSync(dir).filter((f) => f.endsWith('.json') && !f.endsWith('.schema.json'))) {
@@ -29,6 +32,10 @@ for (const file of readdirSync(dir).filter((f) => f.endsWith('.json') && !f.ends
     events.add(t.event);
     for (const s of [...t.from, t.to]) if (!statuses[s]) err(`event "${t.event}" uses unknown status "${s}"`);
     for (const r of t.roles) if (!ROLES.has(r)) err(`event "${t.event}" uses unknown role "${r}"`);
+    for (const e of t.effects ?? []) if (!EFFECTS.has(e)) err(`event "${t.event}" uses unknown effect "${e}"`);
+    for (const q of t.requires ?? []) if (!REQUIRES.test(q)) err(`event "${t.event}" has unknown requirement "${q}"`);
+    if (t.party && !PARTIES.has(t.party)) err(`event "${t.event}" uses unknown party "${t.party}"`);
+    if ((t.effects ?? []).includes('create_action') && !(t.requires ?? []).includes('owner_id')) err(`event "${t.event}" creates an action but does not require owner_id`);
     // Design rule 6: the agent only drafts. It may not run a reviewer-only decision.
     if (t.agent_allowed && t.roles.every((r) => r === 'reviewer')) err(`event "${t.event}" is reviewer-only but agent_allowed is true`);
     if (statuses[t.to]?.phase === 'initial' && t.from.includes(t.to)) err(`event "${t.event}" loops on the initial status`);

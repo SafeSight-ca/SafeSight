@@ -31,14 +31,14 @@
   },
 
   "transitions": [
-    { "event": "request_evidence", "from": ["draft"], "to": "needs_evidence", "roles": ["reviewer"], "requires": ["instruction"], "agent_allowed": false },
-    { "event": "evidence_added", "from": ["needs_evidence"], "to": "draft", "roles": ["worker", "reviewer"], "requires": ["evidence"], "agent_allowed": true },
-    { "event": "dismiss", "from": ["draft"], "to": "dismissed", "roles": ["reviewer"], "requires": ["reason"], "agent_allowed": false },
-    { "event": "approve", "from": ["draft"], "to": "open", "roles": ["reviewer"], "requires": ["owner_id", "due_date"], "effects": ["create_action"], "agent_allowed": false },
-    { "event": "submit_repair", "from": ["open"], "to": "ready_for_verification", "roles": ["assignee"], "requires": ["evidence:repair"], "agent_allowed": false },
-    { "event": "accept_repair", "from": ["ready_for_verification"], "to": "closed", "roles": ["reviewer"], "requires": ["evidence:original", "evidence:repair"], "agent_allowed": false },
-    { "event": "request_rework", "from": ["ready_for_verification"], "to": "open", "roles": ["reviewer"], "requires": ["reason"], "agent_allowed": false },
-    { "event": "reopen", "from": ["closed"], "to": "open", "roles": ["reviewer"], "requires": ["reason"], "agent_allowed": false }
+    {"event": "request_evidence", "from": ["draft"], "to": "needs_evidence", "roles": ["reviewer"], "requires": ["instruction"], "effects": ["create_evidence_request"], "agent_allowed": false},
+    {"event": "evidence_added", "from": ["needs_evidence"], "to": "draft", "roles": ["worker", "reviewer"], "party": "evidence_request_assignee", "requires": ["evidence"], "effects": ["fulfil_evidence_request"], "agent_allowed": true},
+    {"event": "dismiss", "from": ["draft"], "to": "dismissed", "roles": ["reviewer"], "requires": ["reason"], "effects": ["cancel_evidence_requests"], "agent_allowed": false},
+    {"event": "approve", "from": ["draft"], "to": "open", "roles": ["reviewer"], "requires": ["owner_id", "due_date"], "effects": ["create_action"], "agent_allowed": false},
+    {"event": "submit_repair", "from": ["open"], "to": "ready_for_verification", "roles": ["assignee", "worker"], "party": "action_owner", "requires": ["evidence:repair"], "effects": ["complete_action"], "agent_allowed": false},
+    {"event": "accept_repair", "from": ["ready_for_verification"], "to": "closed", "roles": ["reviewer"], "requires": ["evidence:original", "evidence:repair"], "effects": ["cancel_evidence_requests"], "agent_allowed": false},
+    {"event": "request_rework", "from": ["ready_for_verification"], "to": "open", "roles": ["reviewer"], "requires": ["reason"], "effects": ["reopen_action"], "agent_allowed": false},
+    {"event": "reopen", "from": ["closed"], "to": "open", "roles": ["reviewer"], "requires": ["reason"], "effects": ["reopen_action"], "agent_allowed": false}
   ],
 
   "review": { "required_role": "reviewer", "on_submit": "queue" },

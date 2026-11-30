@@ -50,8 +50,9 @@
           "from": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
           "to": { "type": "string" },
           "roles": { "type": "array", "items": { "enum": ["worker", "reviewer", "assignee", "admin"] }, "minItems": 1 },
-          "requires": { "type": "array", "items": { "type": "string" } },
-          "effects": { "type": "array", "items": { "type": "string" } },
+          "party": { "enum": ["action_owner", "evidence_request_assignee", "record_creator"], "description": "Extra check for non-reviewer roles: the caller must be this person on the record. Reviewers and admins are not limited." },
+          "requires": { "type": "array", "items": { "type": "string" }, "description": "instruction, reason, owner_id, due_date, evidence, or evidence:<purpose>" },
+          "effects": { "type": "array", "items": { "enum": ["create_action", "complete_action", "reopen_action", "create_evidence_request", "fulfil_evidence_request", "cancel_evidence_requests"] } },
           "agent_allowed": { "type": "boolean" }
         }
       }

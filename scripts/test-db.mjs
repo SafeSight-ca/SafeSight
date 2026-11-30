@@ -4,7 +4,7 @@
 // Run: npm run test:db
 import { PGlite } from '@electric-sql/pglite';
 import { vector } from '@electric-sql/pglite/vector';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -32,7 +32,9 @@ await db.exec(`
   create role authenticated;
 `);
 
-await db.exec(read('supabase/migrations/0001_core_schema.sql'));
+for (const f of readdirSync(join(root, 'supabase/migrations')).filter((f) => f.endsWith('.sql')).sort()) {
+  await db.exec(read(`supabase/migrations/${f}`));
+}
 await db.exec(read('supabase/seed.sql'));
 const wfSql = execFileSync('node', [join(root, 'scripts/workflows-to-sql.mjs')], { encoding: 'utf8' });
 await db.exec(wfSql);

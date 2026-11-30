@@ -18,3 +18,4 @@ DerivedData/
 *.xcuserstate
 # Demo credentials printed by seed/create-demo-users.mjs
 seed/.demo-users*
+*.tsbuildinfo

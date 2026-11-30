@@ -6,7 +6,7 @@ spec: the glasses come early because they are the part with the most unknowns.
 | # | Build | Passes when |
 |---|---|---|
 | 0 | Repo, schema, seed data, workflow file, tool contracts, database tests **(done in the first commit)** | `npm run check` passes |
-| 1 | Backend: Next.js API, Supabase Auth, file storage, role-checked transitions, document ingestion + embeddings | A record with a photo can be created, linked to room and door, moved through the deficiency lifecycle by role, and every change is in History |
+| 1 | Backend: Next.js API, Supabase Auth, file storage, role-checked transitions, document search **(code done; passes on local Postgres; `npm run smoke` on your Supabase still to run)** | A record with a photo can be created, linked to room and door, moved through the deficiency lifecycle by role, and every change is in History |
 | 2 | **Glasses slice (Gen 2, no display):** iOS app + Device Access Toolkit. Voice and photo in, Whisper, backend, spoken reply. Fixed commands, no agent yet | Say "capture this, the closer is missing" on the glasses: a draft record with photo and transcript appears, and you hear "Saved" |
 | 3 | Dashboard: review queue, record page, approve, assign, request photo, verify, close | A reviewer runs a draft through the full lifecycle by hand |
 | 4 | Agent in text, then connected to the voice path. 11 tools, rules, evals | Typed demo conversations pass in `evals/`, then pass by voice |
@@ -31,4 +31,5 @@ spec: the glasses come early because they are the part with the most unknowns.
 - [ ] Agent model (default: Claude through the AI Gateway).
 - [ ] Which records workers may file directly; how an urgent hazard reaches a supervisor at once.
 - [ ] Photo and voice-note retention period.
-- [ ] Embedding model (the schema assumes 1536 dimensions).
+- [ ] Embedding model (the schema assumes 1536 dimensions). Search is full-text until this is chosen.
+- [ ] Document upload and chunking (today documents are loaded by SQL, like the seed). Needed before real project documents.
