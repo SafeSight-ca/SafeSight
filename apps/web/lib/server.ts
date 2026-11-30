@@ -11,7 +11,8 @@ let storage: FileStorage | undefined;
 export function getDb(): Db {
   if (!db) {
     const url = process.env.DATABASE_URL;
-    if (!url) throw new Error('DATABASE_URL is not set');
+    if (!url) throw new Error('DATABASE_URL is not set (put it in the .env file at the repo root)');
+    if (url.includes('[YOUR-')) throw new Error('DATABASE_URL still has the [YOUR-DATABASE-PASSWORD] placeholder');
     db = createPostgresDb(url);
   }
   return db;

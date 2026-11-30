@@ -32,7 +32,9 @@ export function errorResponse(e: unknown): Response {
     return Response.json({ error: { code: 'INVALID', message: 'invalid input', details: e.issues } }, { status: 400 });
   }
   console.error(e);
-  return Response.json({ error: { code: 'INTERNAL', message: 'something went wrong' } }, { status: 500 });
+  // Show the real reason while developing; hide it in production.
+  const message = process.env.NODE_ENV === 'development' && e instanceof Error ? e.message : 'something went wrong';
+  return Response.json({ error: { code: 'INTERNAL', message } }, { status: 500 });
 }
 
 export async function body<T extends z.ZodType>(req: Request, schema: T): Promise<z.infer<T>> {
