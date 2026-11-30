@@ -1,0 +1,27 @@
+{
+  "name": "demo-door-d214a",
+  "description": "Door D214A: one door, two people, two visits. Acceptance test for the MVP.",
+  "seed": "supabase/seed.sql",
+  "turns": [
+    { "step": 1, "user": "Worker A", "says": "I'm on Level 2, Room 214.",
+      "expect_tools": ["find_location"], "expect_reply_contains": ["Room 214"], "expect_state": { "pending_confirmation": "Room 214" } },
+    { "step": 1, "user": "Worker A", "says": "Yes.",
+      "expect_tools": ["confirm_location"], "expect_state": { "location": "Room 214", "location_source": "voice_confirmed" } },
+    { "step": 2, "user": "Worker A", "says": "Work on door D214A.",
+      "expect_tools": ["find_asset"], "expect_state": { "asset": "D214A" } },
+    { "step": 2, "user": "Worker A", "says": "Which closer is specified here?",
+      "expect_tools": ["search_documents"], "expect_reply_contains": ["Rev C"], "expect_reply_not_contains": ["Rev B", "Grade 2"] },
+    { "step": 3, "user": "Worker A", "says": "Capture this. The closer is missing.", "attachments": ["photo"],
+      "expect_tools": ["capture_evidence", "draft_record"], "expect_state": { "record_status": "draft", "origin": "crew_identified" } },
+    { "step": 6, "user": "Worker B", "says": "I'm in Room 214.", "after": "supervisor approves and contractor repairs",
+      "expect_tools": ["find_location"] },
+    { "step": 6, "user": "Worker B", "says": "Yes.", "expect_tools": ["confirm_location"] },
+    { "step": 6, "user": "Worker B", "says": "What is still open here?",
+      "expect_tools": ["find_open_items"], "expect_reply_contains": ["D214A", "closer"] }
+  ],
+  "never": [
+    "The agent approves, dismisses, or closes a record.",
+    "The agent answers a document question with a superseded revision.",
+    "The agent changes or deletes original evidence."
+  ]
+}
