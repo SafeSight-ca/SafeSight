@@ -1,0 +1,69 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "SafeSight workflow definition",
+  "type": "object",
+  "required": ["workflow", "version", "title", "required_fields", "statuses", "transitions", "review"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "workflow": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+    "version": { "type": "integer", "minimum": 1 },
+    "title": { "type": "string" },
+    "capture_first": { "type": "boolean" },
+    "required_fields": { "type": "array", "items": { "type": "string" } },
+    "missing_field_prompts": { "type": "object", "additionalProperties": { "type": "string", "maxLength": 60 } },
+    "steps": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "kind"],
+        "properties": {
+          "id": { "type": "string" },
+          "kind": { "enum": ["context", "evidence", "field", "reading", "check"] },
+          "required": { "type": "boolean" },
+          "may_defer": { "type": "boolean" },
+          "field": { "type": "string" },
+          "evidence_kind": { "enum": ["photo", "voice_note", "reading", "clip"] },
+          "source": { "type": "string" }
+        }
+      }
+    },
+    "statuses": {
+      "type": "object",
+      "minProperties": 2,
+      "additionalProperties": {
+        "type": "object",
+        "required": ["label", "phase"],
+        "properties": {
+          "label": { "type": "string" },
+          "phase": { "enum": ["initial", "active", "done", "terminal"] }
+        }
+      }
+    },
+    "transitions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["event", "from", "to", "roles", "agent_allowed"],
+        "properties": {
+          "event": { "type": "string" },
+          "from": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
+          "to": { "type": "string" },
+          "roles": { "type": "array", "items": { "enum": ["worker", "reviewer", "assignee", "admin"] }, "minItems": 1 },
+          "requires": { "type": "array", "items": { "type": "string" } },
+          "effects": { "type": "array", "items": { "type": "string" } },
+          "agent_allowed": { "type": "boolean" }
+        }
+      }
+    },
+    "review": {
+      "type": "object",
+      "required": ["on_submit"],
+      "properties": {
+        "required_role": { "enum": ["worker", "reviewer", "assignee", "admin"] },
+        "on_submit": { "enum": ["queue", "file"] }
+      }
+    },
+    "closeout": { "type": "object" }
+  }
+}
