@@ -172,3 +172,9 @@ works, a wave on an empty chat), and **"via Safi"** in History for what Safi did
 reports, labels, records or warnings. On the glasses Safi says its name only when asked or when it
 greets someone at the start of a visit; no jokes or emoji, and when someone may be in danger the
 action comes first, in plain words (`lib/agent/prompt.ts`). Images: `apps/web/public/safi/`.
+
+**Safi's voice.** `POST /api/tts { text }` returns MP3 (`lib/voice/speech.ts`): Fish Audio with
+Safi's own voice when `FISH_API_KEY` and `SAFI_VOICE_ID` are set, else OpenAI `gpt-4o-mini-tts`
+with a calm, warm delivery (OpenAI plans to retire that model on January 6, 2027), else 503 and
+the device speaks. The dashboard's "Read replies aloud" uses it; the iPhone app should too
+(it uses the robotic iOS voice today).

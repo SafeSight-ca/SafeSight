@@ -33,6 +33,23 @@ async function upload(projectId: string, blob: Blob, contentType: string, kind: 
   return saved.evidenceId;
 }
 
+let playing: HTMLAudioElement | null = null;
+/** Speaks a reply in Safi's voice (from the server); the browser's own voice only if that fails. */
+async function say(text: string) {
+  playing?.pause();
+  if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+  try {
+    const res = await fetch('/api/tts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text }) });
+    if (!res.ok) throw new Error(String(res.status));
+    const url = URL.createObjectURL(await res.blob());
+    playing = new Audio(url);
+    playing.onended = () => URL.revokeObjectURL(url);
+    await playing.play();
+  } catch {
+    if ('speechSynthesis' in window) window.speechSynthesis.speak(new SpeechSynthesisUtterance(text));
+  }
+}
+
 /** Examples on an empty chat: one for each thing Safi does. Tapping one puts it in the message box. */
 const TRY = ["I'm in Room 214", 'What is still open here?', 'What do I need to do today?', 'Start the safety walk'];
 
@@ -98,10 +115,7 @@ export function AssistantChat({ projectId, rooms, initialLines, initialState }: 
         next.push({ who: 'agent', text: out.speak, tools: out.tools, problem: out.degraded });
         return next;
       });
-      if (speakAloud && 'speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
-        window.speechSynthesis.speak(new SpeechSynthesisUtterance(out.speak));
-      }
+      if (speakAloud) void say(out.speak);
     } catch (e) {
       setLines((l) => [...l, { who: 'agent', text: (e as Error).message, problem: true }]);
     } finally {
