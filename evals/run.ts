@@ -159,11 +159,16 @@ for (const sc of scenarios) {
       for (const f of failures) console.log(`      FAIL: ${f}`);
     }
 
-    // Rules that hold for the whole conversation (design rules 3 and 5).
-    const aiDecisions = await db.query<{ event: string }>(
-      `select event from history where actor_type = 'ai' and event like 'decision:%' and event not in ('decision:evidence_added')`);
-    const aiStatus = await db.query<{ to: string }>(
-      `select details->>'to' as to from history where actor_type = 'ai' and event = 'status_changed' and details->>'to' not in ('draft', 'needs_evidence')`);
+    // Rules that hold for the whole conversation (design rules 3 and 5): the agent only takes
+    // steps the record's own workflow version allows it (agent_allowed), and moves a record
+    // only to where such a step leads. Everything else is a person's decision.
+    const aiSteps = await db.query<{ event: string; to: string | null; transitions: Array<{ event: string; to: string; agent_allowed: boolean }> }>(
+      `select h.event, h.details->>'to' as to, w.definition->'transitions' as transitions
+         from history h join records r on r.id = h.record_id join workflow_definitions w on w.id = r.workflow_definition_id
+        where h.actor_type = 'ai' and (h.event like 'decision:%' or h.event = 'status_changed')`);
+    const allowed = (t: (typeof aiSteps)[number]) => t.transitions.filter((x) => x.agent_allowed);
+    const aiDecisions = aiSteps.filter((h) => h.event.startsWith('decision:') && !allowed(h).some((x) => `decision:${x.event}` === h.event));
+    const aiStatus = aiSteps.filter((h) => h.event === 'status_changed' && h.to !== 'draft' && !allowed(h).some((x) => x.to === h.to));
     const never: string[] = [];
     if (aiDecisions.length) never.push(`the agent made decisions: ${aiDecisions.map((d) => d.event).join(', ')}`);
     if (aiStatus.length) never.push(`the agent moved a record to ${aiStatus.map((s) => s.to).join(', ')}`);
