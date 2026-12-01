@@ -239,7 +239,7 @@ export function agentTools(t: AgentToolsContext) {
         }
         const upd = await updateRecord(ctx, { recordId: state.recordId, description, fields });
         const prompts = await missingPrompts(ctx, state.recordId, upd.missingFields);
-        return { ok: true, missing: upd.missingFields, ...(prompts[0] ? { ask: prompts[0] } : {}) };
+        return { ok: true, missing: upd.missingFields, onRecord: await evidenceSummary(ctx, state.recordId), ...(prompts[0] ? { ask: prompts[0] } : {}) };
       }),
     }),
 
@@ -359,6 +359,13 @@ export function agentTools(t: AgentToolsContext) {
       }),
     }),
   };
+}
+
+/** What is on a record, so the reply never says a photo is missing when it is not. */
+async function evidenceSummary(ctx: Ctx, recordId: string) {
+  const { evidence } = await getRecord(ctx, { recordId });
+  const n = (kind: string) => (evidence as Array<{ kind: string }>).filter((e) => e.kind === kind).length;
+  return { photos: n('photo'), voiceNotes: n('voice_note') };
 }
 
 /** What the model needs to go on with a checklist. */

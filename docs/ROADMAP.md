@@ -13,7 +13,7 @@ spec: the glasses come early because they are the part with the most unknowns.
 | 5 | Full demo hands-free on Gen 2 (audio-first), two users on two visits | The whole door D214A scenario runs without touching a screen |
 | 6 | Display glasses: Ray-Ban Display messages from the spec | Demo runs with the short display labels |
 | 7 | Offline and sync | Capture in airplane mode, reconnect: one copy of each item, correct times |
-| 8 | Second workflow (safety observation) as new files only, then a step-based checklist (commissioning) **(built 2026-12-01: `safety_observation.json` with its own fields, no agent code for it; door commissioning checklist with readings, photos and failed steps that become deficiency drafts; dashboard Checklists tab; tests pass on PGlite and Postgres. To do: `npm run evals` on the two new scenarios with the real model)** | No agent code changes for the first; the step engine for the second |
+| 8 | Second workflow (safety observation) as new files only, then a step-based checklist (commissioning) **(built 2026-12-01: `safety_observation.json` with its own fields, no agent code for it; door commissioning checklist with readings, photos and failed steps that become deficiency drafts; dashboard Checklists tab; tests pass on PGlite and Postgres. Evals pass with Haiku: checklist 6/6 turns, safety observation 3/3, after one fix for a repeated answer on the photo turn)** | No agent code changes for the first; the step engine for the second |
 
 ## After the MVP: toward the full product
 

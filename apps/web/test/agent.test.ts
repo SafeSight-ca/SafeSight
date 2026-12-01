@@ -389,6 +389,7 @@ test('checklist by voice: start on the active door, step by step; a failed step 
   const ph = await photo(db);
   r = await turn(db, A, 'Here.', [{ call: [['capture_evidence', {}], ['update_record', {}]] }, { say: 'Added. Step 3: does the latch catch every time?' }], { attachments: [{ evidenceId: ph, kind: 'photo' }] });
   assert.deepEqual(r.toolCalls.map((c) => c.ok), [true, true]);
+  assert.equal((toolOut(r.seen, 1).onRecord as { photos: number }).photos, 1, 'the model is told what the record holds');
   const rec = await getRecord(as(db, A), { recordId: draftId });
   assert.ok((rec.evidence as Array<{ id: string }>).some((e) => e.id === ph));
   const [{ n }] = await db.query<{ n: number }>('select count(*)::int as n from records');
