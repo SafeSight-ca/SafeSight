@@ -40,14 +40,18 @@ and a hardware schedule (Rev C current, Rev B superseded).
 
 ## Changing a workflow
 
-Edit or add a file in `config/workflows/`, run `npm run validate:workflows`, then reload it.
+In the dashboard: **Setup** tab, then the record type. Or edit or add a file in
+`config/workflows/`, run `npm run validate:workflows`, then `npm run db:setup`.
 A published version is never overwritten (records pin the version they followed): raise
 `"version"` in the file for any change that should apply to new records.
 
 ## Changing a checklist
 
-Edit or add a file in `config/checklists/`, run `npm run validate:checklists`, then
-`npm run db:setup` to load it. As with workflows, raise `"version"` for a change; runs
-already started keep the version they began with.
+In the dashboard: **Setup** tab (reviewers and admins). A save is a new version; checklists
+already started keep the version they began with. Use "Download JSON" to keep `config/` in step.
+
+Or in files: edit or add a file in `config/checklists/`, run `npm run validate:checklists`, then
+`npm run db:setup` to load it. Raise `"version"` for a change. Both ways use the same rules
+(`packages/tools/src/config-check.js`).
 
 See `docs/ARCHITECTURE.md` and `docs/ROADMAP.md`.

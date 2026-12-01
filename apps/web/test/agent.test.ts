@@ -6,7 +6,7 @@ import { scriptedModel, type Step } from './support/scripted-model';
 import { runAgentTurn, setAgentModelForTests } from '../lib/agent/agent';
 import { agentRequest } from '../lib/agent/turn';
 import { createEvidence } from '../lib/services/evidence';
-import { getRecord, transitionRecord } from '../lib/services/records';
+import { createDraft, getRecord, transitionRecord } from '../lib/services/records';
 import type { Transcriber } from '../lib/voice/transcriber';
 import type { Db } from '../lib/db';
 import { setAuthenticatorForTests } from '../lib/http';
@@ -364,10 +364,10 @@ test('checklist by voice: start on the active door, step by step; a failed step 
   const A = IDS.workerA;
   await turn(db, A, '', [{ say: 'Room 214.' }], { qrCode: 'SS-LOC-L2-214' });
   // No door yet: the checklist asks which door.
-  let r = await turn(db, A, 'Start the door checklist.', [{ call: [['start_checklist', {}]] }, { say: 'Which door is this checklist for?' }]);
+  let r = await turn(db, A, 'Start the door checklist.', [{ call: [['start_checklist', { checklist: 'door commissioning' }]] }, { say: 'Which door is this checklist for?' }]);
   assert.equal(r.toolCalls[0].code, 'MISSING_FIELDS');
   await turn(db, A, 'D214A', [{ call: [['find_asset', { query: 'D214A' }]] }, { say: 'D214A.' }]);
-  r = await turn(db, A, 'Start the door checklist.', [{ call: [['start_checklist', {}]] }, { say: 'Step 1 of 6: Is the closer installed and secure?' }]);
+  r = await turn(db, A, 'Start the door checklist.', [{ call: [['start_checklist', { checklist: 'door commissioning' }]] }, { say: 'Step 1 of 6: Is the closer installed and secure?' }]);
   const started = toolOut(r.seen, 1) as { title: string; next: { step: number; of: number; ask: string } };
   assert.equal(started.title, 'Door commissioning');
   assert.deepEqual(started.next, { step: 1, of: 6, ask: 'Is the closer installed and secure?' });
@@ -409,7 +409,7 @@ test('the photo asked for after a failed step goes on its draft, even when the m
   const db = await createTestDb();
   const A = IDS.workerA;
   await turn(db, A, '', [{ say: 'Room 214.' }], { qrCode: 'SS-LOC-L2-214' });
-  await turn(db, A, 'Door checklist on D214A.', [{ call: [['find_asset', { query: 'D214A' }]] }, { call: [['start_checklist', {}]] }, { say: 'Step 1.' }]);
+  await turn(db, A, 'Door checklist on D214A.', [{ call: [['find_asset', { query: 'D214A' }]] }, { call: [['start_checklist', { checklist: 'commissioning' }]] }, { say: 'Step 1.' }]);
   await turn(db, A, 'Installed.', [{ call: [['answer_checklist_step', { result: 'pass' }]] }, { say: 'Step 2.' }]);
   let r = await turn(db, A, 'About three seconds.', [{ call: [['answer_checklist_step', { reading: 3 }]] }, { say: 'Take a photo.' }]);
   const draftId = r.state.recordId!;
@@ -433,4 +433,56 @@ test('the photo asked for after a failed step goes on its draft, even when the m
   r = await turn(db, A, 'Latch is good.', [{ call: [['answer_checklist_step', { result: 'pass' }]] }, { say: 'Step 4.' }]);
   assert.doesNotMatch(r.seen[0].system, /Waiting for the photo/);
   assert.deepEqual((toolOut(r.seen, 1) as { saved: { step: number; result: string } }).saved, { step: 3, result: 'pass' });
+});
+
+test('a contractor says the repair is done: photo, read-back, yes in the next turn; never the same turn, never someone else', async () => {
+  const db = await createTestDb();
+  const C = IDS.contractor;
+  // A deficiency on D214A, approved and assigned to the door contractor.
+  const draft = await createDraft(as(db, IDS.workerA), { clientId: cid(), projectId: P, type: 'deficiency', locationId: IDS.room214, assetId: IDS.d214a,
+    description: 'Closer is missing', origin: 'crew_identified', locationSource: 'qr_scanned', evidenceIds: [await photo(db)] });
+  const id = (draft.record as { id: string }).id;
+  await transitionRecord(as(db, IDS.supervisor), { recordId: id, event: 'approve', ownerId: C, instruction: 'Install the closer', dueDate: '2026-12-10' });
+
+  await turn(db, C, '', [{ say: 'Room 214.' }], { qrCode: 'SS-LOC-L2-214' });
+  // No photo yet: it asks for one.
+  let r = await turn(db, C, 'The closer is installed.', [{ call: [['submit_repair', {}]] }, { say: 'Take a photo of the finished repair.' }]);
+  assert.equal(r.toolCalls[0].code, 'MISSING_FIELDS');
+
+  // Photo: it reads back; a yes in the same turn is refused.
+  const ph = await photo(db, C);
+  r = await turn(db, C, 'Here.', [{ call: [['submit_repair', {}]] }, { call: [['submit_repair', { confirmed: true }]] }, { say: 'Mark the repair on D214A as done?' }],
+    { attachments: [{ evidenceId: ph, kind: 'photo' }] });
+  assert.equal((toolOut(r.seen, 1) as { askFirst: string }).askFirst, 'Mark the repair on D214A as done, with this photo?');
+  assert.equal(r.toolCalls[1].ok, false);
+  assert.equal((await getRecord(as(db, C), { recordId: id }) as { record: { work_status: string } }).record.work_status, 'open');
+  assert.deepEqual(r.state.evidenceIds ?? [], [], 'the repair photo does not start a new draft');
+
+  // The yes comes next turn: submitted, the photo is the repair photo, the action is complete.
+  r = await turn(db, C, 'Yes.', [{ call: [['submit_repair', { confirmed: true }]] }, { say: 'Sent to the supervisor.' }]);
+  assert.match(r.seen[0].system, /Waiting for the worker's yes or no: mark the repair on D214A as done/);
+  assert.equal(r.toolCalls[0].ok, true);
+  const rec = await getRecord(as(db, IDS.supervisor), { recordId: id }) as unknown as { record: { work_status: string }; evidence: Array<{ id: string; purpose: string }> };
+  assert.equal(rec.record.work_status, 'ready_for_verification');
+  assert.equal(rec.evidence.find((e) => e.id === ph)?.purpose, 'repair');
+  const [h] = await db.query<{ actor_type: string }>(`select actor_type from history where record_id = $1 and event = 'decision:submit_repair'`, [id]);
+  assert.equal(h.actor_type, 'ai');
+
+  // A read-back that gets no answer is dropped after one turn.
+  const id2 = (await createDraft(as(db, IDS.workerA), { clientId: cid(), projectId: P, type: 'deficiency', locationId: IDS.room214, assetId: IDS.d214b,
+    description: 'Hinge loose', origin: 'crew_identified', locationSource: 'qr_scanned', evidenceIds: [await photo(db)] })).record as { id: string };
+  await transitionRecord(as(db, IDS.supervisor), { recordId: id2.id, event: 'approve', ownerId: C, instruction: 'Tighten', dueDate: '2026-12-10' });
+  r = await turn(db, C, 'D214B is fixed.', [{ call: [['find_asset', { query: 'D214B' }]] }, { call: [['submit_repair', {}]] }, { say: 'Mark it done?' }],
+    { attachments: [{ evidenceId: await photo(db, C), kind: 'photo' }] });
+  assert.ok(r.state.pendingRepair);
+  r = await turn(db, C, 'What time is it?', [{ say: 'Noon.' }]);
+  assert.equal(r.state.pendingRepair, undefined);
+  r = await turn(db, C, 'Yes.', [{ call: [['submit_repair', { confirmed: true }]] }, { say: '...' }]);
+  assert.equal(r.toolCalls[0].ok, false);
+
+  // A worker with no repair assigned cannot submit one.
+  await turn(db, IDS.workerB, '', [{ say: 'Room 214.' }], { qrCode: 'SS-LOC-L2-214' });
+  r = await turn(db, IDS.workerB, 'D214B is fixed.', [{ call: [['submit_repair', { recordId: id2.id }]] }, { say: 'Only the assignee.' }],
+    { attachments: [{ evidenceId: await photo(db, IDS.workerB), kind: 'photo' }] });
+  assert.equal(r.toolCalls[0].code, 'NOT_ALLOWED');
 });

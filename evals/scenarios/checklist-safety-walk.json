@@ -1,0 +1,30 @@
+{
+  "name": "checklist-safety-walk",
+  "description": "A room checklist: the daily safety walk in Room 216 needs no door. A failed step with a photo becomes a safety observation, and the walk goes on.",
+  "turns": [
+    { "user": "Worker A", "says": "", "qr": "SS-LOC-L2-216", "expect_state": { "location": "Room 216" } },
+    {
+      "user": "Worker A",
+      "says": "Let's do the safety walk.",
+      "expect_tools": ["start_checklist"],
+      "expect_reply_matches": ["(walkway|exit)"],
+      "expect_state": { "checklist_progress": "0", "checklist_status": "in_progress", "records": "0" }
+    },
+    {
+      "user": "Worker A",
+      "says": "Yes, all clear.",
+      "expect_tools": ["answer_checklist_step"],
+      "expect_reply_matches": ["(edge|opening)"],
+      "expect_state": { "checklist_progress": "1" }
+    },
+    {
+      "user": "Worker A",
+      "says": "No, the stair edge has no guardrail. Here's a photo.",
+      "attachments": ["photo"],
+      "expect_tools": ["answer_checklist_step"],
+      "expect_no_tools": ["draft_record"],
+      "expect_reply_matches": ["(cord|power|electric)"],
+      "expect_state": { "checklist_progress": "2", "records": "1", "record_type": "safety_observation", "record_has_photo": "yes", "record_asset": null }
+    }
+  ]
+}

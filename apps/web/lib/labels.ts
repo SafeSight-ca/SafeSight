@@ -60,3 +60,24 @@ export const PURPOSE_LABEL: Record<string, string> = {
   requested_view: 'Requested view',
   supporting: 'Supporting',
 };
+
+/** The one-line detail shown under a History entry (dashboard and PDF report). */
+export function historyDetail(h: { event: string; details?: unknown }, name: (id: string | null) => string, labels: Record<string, string>): string {
+  const d = (h.details ?? {}) as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+  const parts: string[] = [];
+  if (h.event === 'status_changed') parts.push(`${labels[d.from] ?? d.from} → ${labels[d.to] ?? d.to}`);
+  if (h.event === 'fields_edited' && d.before?.description !== d.after?.description) parts.push(`Description: “${d.before?.description ?? ''}” → “${d.after?.description ?? ''}”`);
+  if (h.event === 'action_assigned') parts.push(`To ${name(d.owner_id)}${d.due_date ? `, due ${fmtDay(d.due_date)}` : ''}`);
+  if (h.event === 'evidence_requested') parts.push(`From ${name(d.assigned_to)}: “${d.instruction}”`);
+  if (h.event === 'evidence_linked' && d.purpose) parts.push(PURPOSE_LABEL[d.purpose] ?? d.purpose);
+  if (h.event === 'origin_changed') parts.push(`${ORIGIN_LABEL[d.from] ?? d.from} → ${ORIGIN_LABEL[d.to] ?? d.to}`);
+  if (h.event.startsWith('decision:')) {
+    if (d.reason) parts.push(`Reason: ${d.reason}`);
+    if (d.instruction) parts.push(`Instruction: ${d.instruction}`);
+  }
+  if (h.event === 'submitted_for_review') parts.push(d.review === 'queue' ? 'Placed in the review queue' : '');
+  return parts.filter(Boolean).join(' · ');
+}
+
+/** A calendar date (a due date) with no time zone shift: "Dec 10, 2026". */
+export const fmtDay = (s: string | Date) => new Date(`${(s instanceof Date ? s.toISOString() : String(s)).slice(0, 10)}T00:00:00Z`).toLocaleDateString('en-CA', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });

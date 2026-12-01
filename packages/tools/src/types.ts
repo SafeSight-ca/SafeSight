@@ -83,6 +83,8 @@ export interface Tools {
   /** Phase 8: starts or continues a checklist on the active door; returns the next step's question. */
   start_checklist(input: { checklist?: string }): Promise<ToolResult<{ title: string; resumed: boolean; next?: { step: number; of: number; ask: string } }>>;
   /** Phase 8: one answer (pass, fail, na, a reading, this turn's photo). A failed step makes its own draft. */
+  /** Phase 8: the assignee says the repair is done (photo, read-back, then confirmed: true). Event submit_repair. */
+  submit_repair(input: { recordId?: UUID; confirmed?: boolean }): Promise<ToolResult<{ needsConfirmation?: boolean; askFirst?: string; status?: string }>>;
   answer_checklist_step(input: { result?: 'pass' | 'fail' | 'na'; reading?: number; note?: string }): Promise<ToolResult<{ next?: { step: number; of: number; ask: string }; summary?: string }>>;
 }
 
@@ -90,5 +92,5 @@ export type ToolName = keyof Tools;
 export const TOOL_NAMES: readonly ToolName[] = [
   'find_location', 'confirm_location', 'find_asset', 'capture_evidence', 'search_documents',
   'find_open_items', 'draft_record', 'update_record', 'request_evidence', 'submit_for_review', 'get_my_tasks',
-  'send_requested_photo', 'start_checklist', 'answer_checklist_step',
+  'send_requested_photo', 'start_checklist', 'answer_checklist_step', 'submit_repair',
 ] as const;

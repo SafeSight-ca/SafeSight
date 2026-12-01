@@ -235,3 +235,36 @@ tr.superseded td a { color: var(--muted); }
 .step-text { flex: 1; }
 .step-body { margin: 8px 0 0 40px; display: grid; gap: 6px; }
 .step-body .thumb { width: 160px; height: 120px; }
+
+/* Link that looks like a secondary button (PDF downloads) */
+a.btn { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; font-size: 14px; border-radius: 8px; padding: 8px 14px; border: 1px solid var(--line-strong); background: var(--white); color: var(--ink); text-decoration: none; white-space: nowrap; }
+a.btn:hover { border-color: var(--black); }
+
+/* Setup: checklist and workflow editors (phase 9) */
+.grid-side { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 20px; align-items: start; }
+@media (max-width: 900px) { .grid-side { grid-template-columns: 1fr; } }
+.editor { display: grid; gap: 16px; }
+.form-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; }
+.form-grid .wide { grid-column: 1 / -1; }
+.edit-steps { list-style: none; margin: 0 0 14px; padding: 0; display: grid; gap: 12px; }
+.edit-steps > li { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; background: #fcfcfc; }
+.edit-step-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.edit-step-head .n { width: 26px; height: 26px; border-radius: 50%; background: var(--black); color: var(--white); display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 12px; }
+.edit-step-tools { margin-left: auto; display: flex; gap: 6px; }
+.save-bar { position: sticky; bottom: 0; z-index: 2; box-shadow: 0 -6px 18px rgba(0,0,0,.06); }
+.save-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.save-row .grow { flex: 1; min-width: 220px; }
+.problems { background: var(--bad-bg); color: var(--bad); border-radius: 8px; padding: 10px 14px; margin-bottom: 10px; font-size: 14px; }
+.problems ul { margin: 6px 0 0; padding-left: 18px; }
+.notice.ok { background: #f3f3f3; border-left: 4px solid var(--yellow); border-radius: 8px; padding: 10px 14px; margin-bottom: 10px; font-size: 14px; }
+textarea.code { width: 100%; font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-size: 12.5px; line-height: 1.5; min-height: 420px; }
+.switch { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; white-space: nowrap; }
+.status-row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 12px; }
+.versions { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; font-size: 14px; }
+.versions li.current a { font-weight: 700; }
+
+/* Eight tabs: keep each on one line; scroll the bar on narrow screens. */
+.nav { min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.nav a { white-space: nowrap; padding: 0 10px; }
+@media (max-width: 1280px) { .topbar { gap: 18px; } .who .project { display: none; } }
+.save-bar { background: var(--white); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin-bottom: 0; }

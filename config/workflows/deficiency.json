@@ -1,7 +1,7 @@
 {
   "$schema": "./workflow.schema.json",
   "workflow": "deficiency",
-  "version": 2,
+  "version": 3,
   "title": "Deficiency",
   "description": "Something about the built work is wrong, missing or damaged and must be repaired (for example a missing door closer). Always on one door or asset.",
   "capture_first": true,
@@ -159,7 +159,7 @@
       "effects": [
         "complete_action"
       ],
-      "agent_allowed": false
+      "agent_allowed": true
     },
     {
       "event": "accept_repair",

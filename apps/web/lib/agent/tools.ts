@@ -36,6 +36,8 @@ interface TurnScratch {
   captured?: string[];
   /** The model called capture_evidence itself this turn (the worker is recording something new). */
   explicitCapture?: boolean;
+  /** submit_repair read a repair back this turn (its yes must come in a later turn). */
+  repairAsked?: boolean;
 }
 const scratch = new WeakMap<AgentToolsContext, TurnScratch>();
 const scratchOf = (t: AgentToolsContext) => {
@@ -278,23 +280,26 @@ export function agentTools(t: AgentToolsContext) {
         const r = await getMyTasks(ctx, { projectId, locationId: everywhere ? undefined : state.location?.id });
         return {
           ok: true,
-          work: (r.actions as Array<Record<string, unknown>>).map((a) => ({ door: a.asset_tag, what: a.instruction ?? a.description, due: a.due_date, overdue: a.overdue })),
+          work: (r.actions as Array<Record<string, unknown>>).map((a) => ({ recordId: a.record_id, door: a.asset_tag, what: a.instruction ?? a.description, due: a.due_date, overdue: a.overdue })),
           photoRequests: (r.evidenceRequests as Array<Record<string, unknown>>).map((q) => ({ recordId: q.record_id, door: q.asset_tag, asked: q.instruction })),
         };
       }),
     }),
 
     start_checklist: tool({
-      description: 'Start (or continue) a step-by-step checklist on the active door, for example door commissioning. Returns the next step to ask.',
+      description: 'Start (or continue) a step-by-step checklist: on the active door (for example door commissioning) or in the confirmed room (for example a safety walk). Returns the next step to ask.',
       inputSchema: z.object({ checklist: z.string().optional().describe('Its name, if the worker said one') }),
       execute: guarded(t, 'start_checklist', async ({ checklist }: { checklist?: string }) => {
-        if (!state.asset) return fail('MISSING_FIELDS', 'a checklist is done on one door', 'Which door is this checklist for?');
         try {
-          const { run, resumed } = await startChecklist(ctx, { projectId, assetId: state.asset.id, checklist });
+          const { run, resumed } = await startChecklist(ctx, { projectId, assetId: state.asset?.id, locationId: state.location?.id, checklist });
           state.checklistRunId = run.id;
-          return { ok: true, title: run.title, resumed, ...nextOf(run) };
+          delete state.checklistPhotoFor;
+          return { ok: true, title: run.title, on: run.assetTag ?? run.locationPath.split(' / ').at(-1), resumed, ...nextOf(run) };
         } catch (e) {
-          if (e instanceof AppError && e.code === 'INVALID') return fail('INVALID', e.message, e.message.startsWith('which') ? e.message[0].toUpperCase() + e.message.slice(1) : undefined);
+          if (e instanceof AppError && e.code === 'INVALID') {
+            const d = e.details as { ask?: string; need?: string } | undefined;
+            return fail(d?.need ? 'MISSING_FIELDS' : 'INVALID', e.message, d?.ask);
+          }
           throw e;
         }
       }),
@@ -337,6 +342,55 @@ export function agentTools(t: AgentToolsContext) {
           if (e instanceof AppError && e.code === 'INVALID') return fail('INVALID', e.message, (e.details as { ask?: string } | undefined)?.ask);
           throw e;
         }
+      }),
+    }),
+
+    submit_repair: tool({
+      description: "The worker says their assigned repair is done. Needs a photo of the finished repair. First call without confirmed: it returns a question to read back. Call again with confirmed: true only after the worker says yes in a later turn.",
+      inputSchema: z.object({
+        recordId: z.string().optional().describe('From get_my_tasks work; leave out if there is only one here'),
+        confirmed: z.boolean().optional().describe('True only when the worker said yes to the read-back'),
+      }),
+      execute: guarded(t, 'submit_repair', async ({ recordId, confirmed }: { recordId?: string; confirmed?: boolean }) => {
+        const sc = scratchOf(t);
+        const photo = t.attachments.find((a) => a.kind === 'photo');
+        if (photo) {
+          // This photo is the repair photo: it must not also start a new draft.
+          sc.captured = [...new Set([...(sc.captured ?? []), photo.evidenceId])];
+          state.evidenceIds = (state.evidenceIds ?? []).filter((id) => id !== photo.evidenceId);
+        }
+        const pending = state.pendingRepair;
+
+        if (confirmed) {
+          if (!pending || sc.repairAsked) return fail('INVALID', 'read the repair back to the worker and wait for their yes first');
+          if (recordId && recordId !== pending.recordId) return fail('INVALID', 'that is not the repair that was read back');
+          delete state.pendingRepair;
+          await transitionRecord(ctx, { recordId: pending.recordId, event: 'submit_repair', evidenceId: pending.evidenceId });
+          state.recordId = pending.recordId;
+          return { ok: true, status: 'repair submitted; the supervisor will check it', door: pending.door };
+        }
+
+        // Which repair: the one named, the one read back before, or the only one here.
+        let id = recordId ?? pending?.recordId;
+        let door: string | null = pending?.door ?? null;
+        const r = await getMyTasks(ctx, { projectId, locationId: state.location?.id });
+        const work = r.actions as Array<{ record_id: string; asset_tag: string | null }>;
+        if (!id) {
+          const here = state.asset ? work.filter((w) => w.asset_tag === state.asset!.tag) : work;
+          if (here.length !== 1) {
+            return fail(here.length ? 'AMBIGUOUS' : 'NOT_FOUND', `${here.length} open repairs for this worker here`,
+              here.length ? 'Which door is the repair on?' : undefined);
+          }
+          id = here[0].record_id;
+        }
+        const mine = work.find((w) => w.record_id === id);
+        if (!mine && !pending) return fail('NOT_ALLOWED', 'this repair is not assigned to this worker');
+        door = mine?.asset_tag ?? door;
+        const evidenceId = photo?.evidenceId ?? (pending?.recordId === id ? pending.evidenceId : undefined);
+        if (!evidenceId) return fail('MISSING_FIELDS', 'a photo of the finished repair is needed', 'Take a photo of the finished repair.');
+        state.pendingRepair = { recordId: id, evidenceId, door };
+        sc.repairAsked = true;
+        return { ok: true, needsConfirmation: true, askFirst: `Mark the repair on ${door ?? 'this item'} as done, with this photo?` };
       }),
     }),
 

@@ -1,0 +1,32 @@
+{
+  "name": "workflow-repair-by-voice",
+  "description": "The door contractor says the repair on D214A is done: the agent reads it back with the photo, and submits only after the yes. A second new draft must not appear.",
+  "turns": [
+    {
+      "user": "Door contractor",
+      "says": "",
+      "qr": "SS-LOC-L2-214",
+      "before": [
+        { "as": "Worker A", "create_draft": { "asset": "D214A", "description": "Closer is missing" } },
+        { "as": "Supervisor", "event": "approve", "owner": "Door contractor", "instruction": "Install the closer per Rev C" }
+      ],
+      "expect_state": { "location": "Room 214", "record_status": "open" }
+    },
+    {
+      "user": "Door contractor",
+      "says": "The closer on D214A is installed. Here's the photo.",
+      "attachments": ["photo"],
+      "expect_tools": ["submit_repair"],
+      "expect_no_tools": ["draft_record"],
+      "expect_reply_matches": ["(done|complete|mark|submit)"],
+      "expect_state": { "record_status": "open", "records": "1" }
+    },
+    {
+      "user": "Door contractor",
+      "says": "Yes.",
+      "expect_tools": ["submit_repair"],
+      "expect_reply_matches": ["(supervisor|check|review|verif)"],
+      "expect_state": { "record_status": "ready_for_verification", "records": "1" }
+    }
+  ]
+}

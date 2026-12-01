@@ -7,10 +7,11 @@ import { getRecord } from '@/lib/services/records';
 import { listMembers } from '@/lib/services/dashboard';
 import { listLocations } from '@/lib/services/places';
 import { getMe } from '@/lib/services/me';
-import { historyLabel, ORIGIN_LABEL, PURPOSE_LABEL, SOURCE_LABEL } from '@/lib/labels';
+import { historyDetail, historyLabel, ORIGIN_LABEL, PURPOSE_LABEL, SOURCE_LABEL } from '@/lib/labels';
 import { Shell } from '@/components/Shell';
 import { Empty, StatusPill } from '@/components/Bits';
 import { Time } from '@/components/Time';
+import { ReportLink } from '@/components/ReportLink';
 import { AcceptSuggestion, Decisions, EditDescription, RelinkAsset, RemoveEvidence } from '@/components/RecordForms';
 
 export const dynamic = 'force-dynamic';
@@ -58,6 +59,7 @@ export default async function RecordPage({ params }: { params: Promise<{ id: str
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
           {r.origin === 'ai_suggested_pending' && <span className="pill ai">AI suggestion</span>}
           <StatusPill label={data.statusLabel} phase={data.phase} />
+          <ReportLink href={`/records/${r.id}/report`} />
         </div>
       </div>
 
@@ -159,22 +161,7 @@ export default async function RecordPage({ params }: { params: Promise<{ id: str
 }
 
 function HistoryDetail({ h, name, labels }: { h: Row; name: (id: string | null) => string; labels: Record<string, string> }) {
-  const d = (h.details ?? {}) as Row;
-  const parts: string[] = [];
-  if (h.event === 'status_changed') parts.push(`${labels[d.from] ?? d.from} → ${labels[d.to] ?? d.to}`);
-  if (h.event === 'fields_edited' && d.before?.description !== d.after?.description) parts.push(`Description: “${d.before?.description ?? ''}” → “${d.after?.description ?? ''}”`);
-  if (h.event === 'action_assigned') parts.push(`To ${name(d.owner_id)}${d.due_date ? `, due ${fmtDay(d.due_date)}` : ''}`);
-  if (h.event === 'evidence_requested') parts.push(`From ${name(d.assigned_to)}: “${d.instruction}”`);
-  if (h.event === 'evidence_linked' && d.purpose) parts.push(PURPOSE_LABEL[d.purpose] ?? d.purpose);
-  if (h.event === 'origin_changed') parts.push(`${ORIGIN_LABEL[d.from] ?? d.from} → ${ORIGIN_LABEL[d.to] ?? d.to}`);
-  if (h.event.startsWith('decision:')) {
-    if (d.reason) parts.push(`Reason: ${d.reason}`);
-    if (d.instruction) parts.push(`Instruction: ${d.instruction}`);
-  }
-  if (h.event === 'submitted_for_review') parts.push(d.review === 'queue' ? 'Placed in the review queue' : '');
-  const text = parts.filter(Boolean).join(' · ');
+  const text = historyDetail(h as { event: string; details?: unknown }, name, labels);
   return text ? <div className="detail">{text}</div> : null;
 }
 
-
-const fmtDay = (s: string) => new Date(`${s.slice(0, 10)}T00:00:00Z`).toLocaleDateString('en-CA', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });

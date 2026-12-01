@@ -59,20 +59,21 @@ await expectOk('location tree and assets load', async () => {
   const [{ m }] = await q('select count(*)::int m from assets');
   if (n !== 4 || m !== 3) throw new Error(`expected 4 locations / 3 assets, got ${n} / ${m}`);
 });
-await expectOk('workflow definitions loaded (deficiency v2, safety observation v1)', async () => {
+await expectOk('workflow definitions loaded (deficiency v3, safety observation v1)', async () => {
   const rows = await q(`select workflow_type t, max(version) v from workflow_definitions group by 1 order by 1`);
-  if (JSON.stringify(rows) !== JSON.stringify([{ t: 'deficiency', v: 2 }, { t: 'safety_observation', v: 1 }])) throw new Error(JSON.stringify(rows));
+  if (JSON.stringify(rows) !== JSON.stringify([{ t: 'deficiency', v: 3 }, { t: 'safety_observation', v: 1 }])) throw new Error(JSON.stringify(rows));
 });
-await expectOk('checklist template loaded', async () => {
-  const [r] = await q(`select checklist, version, jsonb_array_length(definition->'steps') n from checklist_templates`);
-  if (r?.checklist !== 'door_commissioning' || r.n !== 6) throw new Error(JSON.stringify(r));
+await expectOk('checklist templates loaded', async () => {
+  const rows = await q(`select checklist, jsonb_array_length(definition->'steps') n from checklist_templates order by 1`);
+  const want = [{ checklist: 'daily_safety_walk', n: 7 }, { checklist: 'door_commissioning', n: 6 }, { checklist: 'fire_door_inspection', n: 8 }];
+  if (JSON.stringify(rows) !== JSON.stringify(want)) throw new Error(JSON.stringify(rows));
 });
 await expectOk('one open checklist run per door', async () => {
   const [run] = await q(`insert into checklist_runs (project_id, template_id, asset_id, location_id, started_by)
-    select $1, id, $2, $3, $4 from checklist_templates returning id`, [P, D214A, ROOM214, WORKER]);
+    select $1, id, $2, $3, $4 from checklist_templates where checklist = 'door_commissioning' returning id`, [P, D214A, ROOM214, WORKER]);
   await q(`insert into checklist_answers (run_id, step_id, result, answered_by, actor_type) values ($1, 'latch', 'pass', $2, 'user')`, [run.id, WORKER]);
   try {
-    await q(`insert into checklist_runs (project_id, template_id, asset_id, location_id, started_by) select $1, id, $2, $3, $4 from checklist_templates`, [P, D214A, ROOM214, WORKER]);
+    await q(`insert into checklist_runs (project_id, template_id, asset_id, location_id, started_by) select $1, id, $2, $3, $4 from checklist_templates where checklist = 'door_commissioning'`, [P, D214A, ROOM214, WORKER]);
     throw new Error('a second open run was allowed');
   } catch (e) { if (!/duplicate key/.test(e.message)) throw e; }
 });

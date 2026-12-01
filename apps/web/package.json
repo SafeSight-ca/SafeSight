@@ -17,6 +17,7 @@
     "@supabase/supabase-js": "^2.45.0",
     "ai": "^7.0.186",
     "next": "^16.0.0",
+    "pdf-lib": "^1.17.1",
     "postgres": "^3.4.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",

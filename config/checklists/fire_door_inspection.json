@@ -1,0 +1,94 @@
+{
+  "$schema": "./checklist.schema.json",
+  "checklist": "fire_door_inspection",
+  "version": 1,
+  "title": "Fire door inspection",
+  "description": "Periodic check of a fire-rated door assembly. The limits follow common NFPA 80 practice; use your project specification where it differs.",
+  "applies_to": {
+    "asset_type": "door"
+  },
+  "steps": [
+    {
+      "id": "label",
+      "text": "Fire rating label on the door and frame, present and readable",
+      "ask": "Are the fire labels on the door and frame there and readable?",
+      "answer": "pass_fail",
+      "photo": "on_fail",
+      "on_fail": {
+        "create": "deficiency"
+      }
+    },
+    {
+      "id": "no_damage",
+      "text": "No holes, breaks or field changes in the door or frame",
+      "ask": "Is the door and frame free of holes, damage or added hardware?",
+      "answer": "pass_fail",
+      "photo": "on_fail",
+      "on_fail": {
+        "create": "deficiency"
+      }
+    },
+    {
+      "id": "self_closes",
+      "text": "From fully open, the door closes and latches by itself",
+      "ask": "Open the door fully and let go. Does it close and latch by itself?",
+      "answer": "pass_fail",
+      "photo": "on_fail",
+      "on_fail": {
+        "create": "deficiency"
+      }
+    },
+    {
+      "id": "bottom_gap",
+      "text": "Gap under the door: 19 mm (3/4 in) or less",
+      "ask": "How many millimetres is the gap under the door?",
+      "answer": "reading",
+      "unit": "mm",
+      "max": 19,
+      "photo": "on_fail",
+      "on_fail": {
+        "create": "deficiency"
+      }
+    },
+    {
+      "id": "hardware",
+      "text": "Hinges, closer and latch secure; no missing or loose parts",
+      "ask": "Are the hinges, closer and latch secure, with no missing parts?",
+      "answer": "pass_fail",
+      "photo": "on_fail",
+      "on_fail": {
+        "create": "deficiency"
+      }
+    },
+    {
+      "id": "seals",
+      "text": "Smoke seals and gaskets intact, where fitted",
+      "ask": "Are the smoke seals intact? Say not applicable if there are none.",
+      "answer": "pass_fail_na",
+      "photo": "on_fail",
+      "on_fail": {
+        "create": "deficiency"
+      }
+    },
+    {
+      "id": "not_held_open",
+      "text": "Not wedged or held open (except by an approved release device)",
+      "ask": "Is the door free of wedges or anything holding it open?",
+      "answer": "pass_fail",
+      "photo": "on_fail",
+      "on_fail": {
+        "create": "safety_observation",
+        "fields": {
+          "hazard_type": "fire"
+        }
+      }
+    },
+    {
+      "id": "final_photo",
+      "text": "Photo of the whole door",
+      "ask": "Take a photo of the whole door and say done.",
+      "answer": "photo",
+      "photo": "always"
+    }
+  ]
+}

@@ -18,6 +18,8 @@ export interface AgentState {
   checklistRunId?: string;
   /** Draft made from a failed checklist step that still needs its photo. */
   checklistPhotoFor?: string;
+  /** A repair the worker said is done, read back and waiting for their yes. */
+  pendingRepair?: { recordId: string; evidenceId: string; door: string | null };
 }
 
 export interface AgentSession {

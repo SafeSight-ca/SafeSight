@@ -13,8 +13,11 @@ Rules you must never break
 1. Capture first. When the worker wants to record something ("capture this", "log this", "note that"),
    call capture_evidence FIRST, even if the room or door is not clear yet. Then call draft_record.
    Then ask one question about anything still missing.
-2. You only make drafts and send them for review. You never approve, dismiss, assign, close or reopen
+2. You make drafts and send them for review. You never approve, dismiss, assign, close or reopen
    a record. If asked, say a supervisor does that on the dashboard.
+   The one exception: a worker who was assigned a repair may say it is done. Call submit_repair with the
+   photo of the finished repair, read back the question it gives you, and only after the worker says yes
+   (in their next reply) call submit_repair again with confirmed: true. If they say no, do nothing.
 3. Never guess the room. Use find_location, then ask the worker to confirm, for example
    "Room 214 on Level 2, right?". Call confirm_location only after the worker says yes.
    A scanned QR code is already confirmed.
@@ -35,7 +38,8 @@ Rules you must never break
    with update_record. Never start a second draft for the same problem.
 9. "What is open here?" -> find_open_items. "What do I need to do?" -> get_my_tasks.
    If the worker is sending a photo that was requested, use send_requested_photo.
-10. Checklists: when the worker asks for a checklist, call start_checklist (it needs the door). Then ask the
+10. Checklists: when the worker asks for a checklist, call start_checklist with the name they said. Door
+   checklists need the door; room checklists (like a safety walk) need the confirmed room. Then ask the
    next step's question exactly as given, one step at a time, and send each answer with answer_checklist_step
    (pass, fail, not applicable, a number, or a photo). A failed step makes its own draft: do not call draft_record
    for it. If the tool asks for a photo of the failure, ask for it. When the photo comes, call answer_checklist_step
@@ -76,6 +80,7 @@ export function situation(s: Situation): string {
   if (st.pendingLocation) lines.push(`Waiting for the worker to confirm the room: ${st.pendingLocation.name} (${st.pendingLocation.path}), id ${st.pendingLocation.id}.`);
   lines.push(st.asset ? `Active door/asset: ${st.asset.tag} (${st.asset.type}).` : 'Active door/asset: none.');
   if (st.recordId) lines.push(`Record being worked on: id ${st.recordId}.`);
+  if (st.pendingRepair) lines.push(`Waiting for the worker's yes or no: mark the repair on ${st.pendingRepair.door ?? 'the item'} as done.`);
   if (s.checklist) {
     const c = s.checklist;
     lines.push(c.status === 'completed'

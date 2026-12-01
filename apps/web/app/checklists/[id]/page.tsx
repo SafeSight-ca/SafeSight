@@ -6,6 +6,7 @@ import { getRun, type StepView } from '@/lib/services/checklists';
 import { getMe } from '@/lib/services/me';
 import { Shell } from '@/components/Shell';
 import { Time } from '@/components/Time';
+import { ReportLink } from '@/components/ReportLink';
 
 export const dynamic = 'force-dynamic';
 
@@ -46,9 +47,12 @@ export default async function ChecklistRunPage({ params }: { params: Promise<{ i
             {run.completedAt && <> · completed <Time value={run.completedAt} /></>}
           </p>
         </div>
-        <span className={`pill ${run.status === 'completed' ? 'done' : 'active'}`}>
-          {run.status === 'completed' ? 'Complete' : `${run.progress.done} of ${run.progress.total} steps`}
-        </span>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          <span className={`pill ${run.status === 'completed' ? 'done' : 'active'}`}>
+            {run.status === 'completed' ? 'Complete' : `${run.progress.done} of ${run.progress.total} steps`}
+          </span>
+          <ReportLink href={`/checklists/${run.id}/report`} />
+        </div>
       </div>
       <section className="section">
         <ol className="steps">

@@ -20,13 +20,15 @@ export interface ChecklistStep {
   min?: number;
   max?: number;
   photo?: 'always' | 'on_fail' | 'never';
-  on_fail?: { create: string };
+  on_fail?: { create: string; fields?: Record<string, string | number> };
 }
 export interface ChecklistDefinition {
   checklist: string;
   version: number;
   title: string;
   description?: string;
+  /** asset (default): done on one door or piece of equipment. location: done in a room or area. */
+  scope?: 'asset' | 'location';
   applies_to?: { asset_type?: string };
   steps: ChecklistStep[];
 }
@@ -72,47 +74,113 @@ const RUN_SQL = `select r.*, t.definition, a.tag as asset_tag, p.name as started
                    from checklist_runs r join checklist_templates t on t.id = r.template_id
                    left join assets a on a.id = r.asset_id left join profiles p on p.id = r.started_by`;
 
-/** The checklists that fit an asset (by its type), latest version of each. */
-export async function listTemplates(ctx: Ctx, input: { projectId: string; assetId?: string }) {
+type Template = { id: string; definition: ChecklistDefinition };
+
+/** The latest version of every checklist of a project. */
+async function latestTemplates(tx: Queryable, projectId: string): Promise<Template[]> {
+  return tx.query<Template>(
+    `select distinct on (checklist) id, definition from checklist_templates where project_id = $1 order by checklist, version desc`, [projectId]);
+}
+
+/** Does this checklist fit where the worker is (this asset, or this room)? */
+function fits(t: Template, where: { assetType?: string; locationId?: string }) {
+  if ((t.definition.scope ?? 'asset') === 'location') return !!where.locationId;
+  return !!where.assetType && (!t.definition.applies_to?.asset_type || t.definition.applies_to.asset_type === where.assetType);
+}
+
+const STOP = new Set(['the', 'a', 'an', 'checklist', 'check', 'list', 'on', 'for', 'this', 'of', 'start', 'do', 'please']);
+const words = (x: string) => x.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter(Boolean);
+/** "the door checklist" matches every checklist with "door" in its title; "fire door" only the fire door one. */
+function nameMatches(t: Template, wanted: string) {
+  const want = words(wanted).filter((w) => !STOP.has(w));
+  if (!want.length) return false;
+  const have = [...words(t.definition.title), ...words(t.definition.checklist.replace(/_/g, ' '))];
+  return want.every((w) => have.some((h) => h.startsWith(w) || (w.length > 3 && w.startsWith(h))));
+}
+
+async function assetOf(tx: Queryable, projectId: string, assetId?: string) {
+  if (!assetId) return null;
+  const a = await one<{ type: string; project_id: string; location_id: string; tag: string }>(tx, 'select type, project_id, location_id, tag from assets where id = $1', [assetId]);
+  if (!a || a.project_id !== projectId) throw notFound('asset');
+  return a;
+}
+
+/** The checklists that fit an asset or a room (latest version of each). */
+export async function listTemplates(ctx: Ctx, input: { projectId: string; assetId?: string; locationId?: string; all?: boolean }) {
   return withActor(ctx.db, actorOf(ctx), async (tx) => {
     await roleIn(tx, input.projectId, ctx.userId);
-    return { templates: await templatesFor(tx, input.projectId, input.assetId) };
+    const all = await latestTemplates(tx, input.projectId);
+    if (input.all) return { templates: all };
+    const asset = await assetOf(tx, input.projectId, input.assetId);
+    return { templates: all.filter((t) => fits(t, { assetType: asset?.type, locationId: input.locationId })) };
   });
 }
 
-async function templatesFor(tx: Queryable, projectId: string, assetId?: string) {
-  const rows = await tx.query<{ id: string; definition: ChecklistDefinition }>(
-    `select distinct on (checklist) id, definition from checklist_templates where project_id = $1 order by checklist, version desc`, [projectId]);
-  if (!assetId) return rows;
-  const asset = await one<{ type: string; project_id: string }>(tx, 'select type, project_id from assets where id = $1', [assetId]);
-  if (!asset || asset.project_id !== projectId) throw notFound('asset');
-  return rows.filter((r) => !r.definition.applies_to?.asset_type || r.definition.applies_to.asset_type === asset.type);
-}
-
 /**
- * Starts a checklist on an asset, or continues the one already open there
- * (also when another person started it). With one checklist for the asset type,
- * its name may be left out.
+ * Starts a checklist, or continues the one already open there (also when another
+ * person started it). A door checklist needs the door; a room checklist needs the
+ * room. Without a name: the open checklist here, or the only one that fits.
+ * Errors carry `details.need` ('asset' or 'location') and `details.ask`.
  */
-export async function startChecklist(ctx: Ctx, input: { projectId: string; assetId: string; checklist?: string }): Promise<{ run: RunView; resumed: boolean }> {
+export async function startChecklist(ctx: Ctx, input: { projectId: string; assetId?: string; locationId?: string; checklist?: string }): Promise<{ run: RunView; resumed: boolean }> {
   const { runId, resumed } = await withActor(ctx.db, actorOf(ctx), async (tx) => {
     await roleIn(tx, input.projectId, ctx.userId);
-    const fits = await templatesFor(tx, input.projectId, input.assetId);
-    const wanted = input.checklist?.trim().toLowerCase();
-    const matches = wanted
-      ? fits.filter((t) => t.definition.checklist === wanted || t.definition.title.toLowerCase() === wanted || t.definition.title.toLowerCase().includes(wanted))
-      : fits;
-    if (!matches.length) throw invalid(fits.length ? `no checklist "${input.checklist}" for this asset; there is: ${fits.map((t) => t.definition.title).join(', ')}` : 'there is no checklist for this kind of asset');
-    if (matches.length > 1) throw new AppError('INVALID', `which checklist: ${matches.map((t) => t.definition.title).join(', or ')}?`);
-    const tpl = matches[0];
-    const open = await one<{ id: string }>(tx,
-      `select r.id from checklist_runs r join checklist_templates t on t.id = r.template_id
-        where r.asset_id = $1 and r.status = 'in_progress' and t.checklist = $2 limit 1`, [input.assetId, tpl.definition.checklist]);
+    const all = await latestTemplates(tx, input.projectId);
+    const asset = await assetOf(tx, input.projectId, input.assetId);
+    if (input.locationId) {
+      const loc = await one<{ project_id: string }>(tx, 'select project_id from locations where id = $1', [input.locationId]);
+      if (!loc || loc.project_id !== input.projectId) throw notFound('location');
+    }
+    const locationId = input.locationId ?? asset?.location_id;
+    const here = all.filter((t) => fits(t, { assetType: asset?.type, locationId }));
+
+    const openRun = async (t: Template) => (t.definition.scope ?? 'asset') === 'location'
+      ? locationId ? one<{ id: string }>(tx, `select r.id from checklist_runs r join checklist_templates t on t.id = r.template_id
+          where r.project_id = $1 and t.checklist = $2 and r.asset_id is null and r.location_id = $3 and r.status = 'in_progress' limit 1`, [input.projectId, t.definition.checklist, locationId]) : null
+      : asset ? one<{ id: string }>(tx, `select r.id from checklist_runs r join checklist_templates t on t.id = r.template_id
+          where r.project_id = $1 and t.checklist = $2 and r.asset_id = $3 and r.status = 'in_progress' limit 1`, [input.projectId, t.definition.checklist, input.assetId]) : null;
+
+    let tpl: Template;
+    if (input.checklist?.trim()) {
+      const exact = all.filter((t) => t.definition.checklist === input.checklist || t.definition.title.toLowerCase() === input.checklist!.trim().toLowerCase());
+      let matches = exact.length ? exact : all.filter((t) => nameMatches(t, input.checklist!));
+      if (matches.length > 1 && matches.some((t) => here.includes(t))) matches = matches.filter((t) => here.includes(t));
+      if (!matches.length) {
+        const offer = (here.length ? here : all).map((t) => t.definition.title).join(', ');
+        throw invalid(`no checklist "${input.checklist}"; there is: ${offer}`, { ask: `Which checklist: ${offer}?` });
+      }
+      if (matches.length > 1) {
+        const names = matches.map((t) => t.definition.title).join(', or ');
+        throw invalid(`which checklist: ${names}?`, { ask: `Which one: ${names}?` });
+      }
+      tpl = matches[0];
+    } else {
+      // No name: continue what is open here, else the only checklist that fits.
+      const open = [];
+      for (const t of here) { const r = await openRun(t); if (r) open.push(r); }
+      if (open.length === 1) return { runId: open[0].id, resumed: true };
+      if (here.length !== 1) {
+        if (!here.length) throw invalid(asset || locationId ? 'there is no checklist here' : 'which door or room?', { ask: 'Which door or room is the checklist for?', need: 'asset' });
+        const names = here.map((t) => t.definition.title).join(', or ');
+        throw invalid(`which checklist: ${names}?`, { ask: `Which one: ${names}?` });
+      }
+      tpl = here[0];
+    }
+
+    const scope = tpl.definition.scope ?? 'asset';
+    if (scope === 'asset') {
+      if (!asset) throw invalid(`${tpl.definition.title} is done on one door`, { ask: 'Which door is this checklist for?', need: 'asset' });
+      const want = tpl.definition.applies_to?.asset_type;
+      if (want && asset.type !== want) throw invalid(`${tpl.definition.title} is for a ${want}, and ${asset.tag} is a ${asset.type}`);
+    } else if (!locationId) {
+      throw invalid(`${tpl.definition.title} is done in a room`, { ask: 'Which room are you in?', need: 'location' });
+    }
+
+    const open = await openRun(tpl);
     if (open) return { runId: open.id, resumed: true };
-    const asset = await one<{ location_id: string }>(tx, 'select location_id from assets where id = $1', [input.assetId]);
     const [run] = await tx.query<{ id: string }>(
       `insert into checklist_runs (project_id, template_id, asset_id, location_id, started_by) values ($1, $2, $3, $4, $5) returning id`,
-      [input.projectId, tpl.id, input.assetId, asset!.location_id, ctx.userId]);
+      [input.projectId, tpl.id, scope === 'asset' ? input.assetId : null, scope === 'asset' ? asset!.location_id : locationId, ctx.userId]);
     return { runId: run.id, resumed: false };
   });
   return { run: await getRun(ctx, { runId }), resumed };
@@ -221,7 +289,7 @@ export async function answerStep(ctx: Ctx, input: AnswerInput): Promise<{ run: R
     const measured = value !== null ? ` (measured ${value}${step.unit ? ` ${step.unit}` : ''})` : '';
     const draft = await createDraft(ctx, {
       clientId, projectId: before.projectId, type: step.on_fail.create, origin: 'crew_identified', locationSource: 'voice_confirmed',
-      locationId: before.locationId, assetId: before.assetId ?? undefined,
+      locationId: before.locationId, assetId: before.assetId ?? undefined, fields: step.on_fail.fields,
       description: `${before.title} failed: ${step.text}${measured}${input.note ? `. ${input.note}` : ''}`,
       evidenceIds: input.evidenceId ? [input.evidenceId] : [],
     });

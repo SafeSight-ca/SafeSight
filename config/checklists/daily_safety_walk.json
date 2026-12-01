@@ -1,0 +1,96 @@
+{
+  "$schema": "./checklist.schema.json",
+  "checklist": "daily_safety_walk",
+  "version": 1,
+  "title": "Daily safety walk",
+  "scope": "location",
+  "description": "A short safety walk of one room or area. A failed step becomes a safety observation.",
+  "steps": [
+    {
+      "id": "walkways",
+      "text": "Walkways and exits clear of materials and debris",
+      "ask": "Are the walkways and exits clear?",
+      "answer": "pass_fail",
+      "photo": "on_fail",
+      "on_fail": {
+        "create": "safety_observation",
+        "fields": {
+          "hazard_type": "housekeeping"
+        }
+      }
+    },
+    {
+      "id": "edges",
+      "text": "Open edges and floor openings guarded or covered",
+      "ask": "Are all open edges and floor openings guarded or covered? Say not applicable if there are none.",
+      "answer": "pass_fail_na",
+      "photo": "on_fail",
+      "on_fail": {
+        "create": "safety_observation",
+        "fields": {
+          "hazard_type": "fall",
+          "risk_level": "high"
+        }
+      }
+    },
+    {
+      "id": "electrical",
+      "text": "Cords and temporary power undamaged and off the walking path",
+      "ask": "Are cords and temporary power in good shape and out of the way?",
+      "answer": "pass_fail_na",
+      "photo": "on_fail",
+      "on_fail": {
+        "create": "safety_observation",
+        "fields": {
+          "hazard_type": "electrical"
+        }
+      }
+    },
+    {
+      "id": "extinguisher",
+      "text": "Fire extinguisher in place and reachable",
+      "ask": "Is a fire extinguisher in place and easy to reach?",
+      "answer": "pass_fail",
+      "photo": "on_fail",
+      "on_fail": {
+        "create": "safety_observation",
+        "fields": {
+          "hazard_type": "fire"
+        }
+      }
+    },
+    {
+      "id": "ppe",
+      "text": "Everyone in the area wearing the required PPE",
+      "ask": "Is everyone here wearing their PPE?",
+      "answer": "pass_fail_na",
+      "photo": "never",
+      "on_fail": {
+        "create": "safety_observation",
+        "fields": {
+          "hazard_type": "ppe"
+        }
+      }
+    },
+    {
+      "id": "lighting",
+      "text": "Lighting good enough to work safely",
+      "ask": "Is the lighting good enough to work safely?",
+      "answer": "pass_fail",
+      "photo": "on_fail",
+      "on_fail": {
+        "create": "safety_observation",
+        "fields": {
+          "hazard_type": "other"
+        }
+      }
+    },
+    {
+      "id": "area_photo",
+      "text": "Photo of the area",
+      "ask": "Take a photo of the area and say done.",
+      "answer": "photo",
+      "photo": "always"
+    }
+  ]
+}

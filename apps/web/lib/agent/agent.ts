@@ -86,6 +86,9 @@ export async function runAgentTurn(userCtx: Ctx, input: AgentTurnInput): Promise
     else delete state.checklistRunId;
   }
 
+  // A repair read back last turn waits for this one reply only; it is never confirmed later.
+  const repairAskedBefore = state.pendingRepair;
+
   const log: ToolCallLog[] = [];
   const agent = new ToolLoopAgent({
     model: agentModel(),
@@ -111,6 +114,7 @@ export async function runAgentTurn(userCtx: Ctx, input: AgentTurnInput): Promise
       : 'Sorry, I cannot answer right now. Try again in a minute.';
   }
   if (!reply) reply = 'Done.';
+  if (repairAskedBefore && state.pendingRepair === repairAskedBefore) delete state.pendingRepair;
 
   await saveSession(ctx, { id: session.id, state, messages: degraded ? messages : [...messages, ...newMessages] });
   return { sessionId: session.id, message: toMessage(reply), state, toolCalls: log, ...(degraded ? { degraded } : {}) };

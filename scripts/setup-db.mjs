@@ -43,6 +43,17 @@ try {
   await sql.unsafe(execFileSync('node', [join(root, 'scripts/checklists-to-sql.mjs')], { encoding: 'utf8' }));
   const cl = await sql`select checklist, max(version) as v from checklist_templates group by 1 order by 1`;
   console.log(`  load  checklists: ${cl.map((r) => `${r.checklist} v${r.v}`).join(', ')}`);
+  // Dashboard edits (Setup page) add versions in the database only. Say when a file and the database differ.
+  const files = (dir) => readdirSync(join(root, 'config', dir)).filter((f) => f.endsWith('.json') && !f.endsWith('.schema.json'))
+    .map((f) => { const { $schema, ...d } = JSON.parse(readFileSync(join(root, 'config', dir, f), 'utf8')); return d; });
+  for (const [dir, table, key, name] of [['workflows', 'workflow_definitions', 'workflow_type', 'workflow'], ['checklists', 'checklist_templates', 'checklist', 'checklist']]) {
+    for (const d of files(dir)) {
+      const [same] = await sql.unsafe(`select definition = $1::jsonb as same from ${table} where ${key} = $2 and version = $3 limit 1`, [JSON.stringify(d), d[name], d.version]);
+      if (same && !same.same) console.log(`  NOTE  ${dir}/${d[name]}.json v${d.version} differs from v${d.version} in the database (made in the dashboard?). Raise "version" in the file to load it.`);
+      const [{ v }] = await sql.unsafe(`select max(version) as v from ${table} where ${key} = $1`, [d[name]]);
+      if (v > d.version) console.log(`  note  ${d[name]}: the dashboard has v${v}, the file is v${d.version}. Use "Download JSON" on the Setup page to update the file.`);
+    }
+  }
   console.log('Database ready. Next: npm run db:users');
 } catch (e) {
   console.error(`Setup failed: ${e.message}`);

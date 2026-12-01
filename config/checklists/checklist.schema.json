@@ -2,34 +2,117 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "SafeSight checklist template",
   "type": "object",
-  "required": ["checklist", "version", "title", "steps"],
+  "required": [
+    "checklist",
+    "version",
+    "title",
+    "steps"
+  ],
   "additionalProperties": false,
   "properties": {
-    "$schema": { "type": "string" },
-    "checklist": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
-    "version": { "type": "integer", "minimum": 1 },
-    "title": { "type": "string" },
-    "description": { "type": "string" },
-    "applies_to": { "type": "object", "properties": { "asset_type": { "type": "string" } }, "additionalProperties": false },
+    "$schema": {
+      "type": "string"
+    },
+    "checklist": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*$"
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "title": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string"
+    },
+    "applies_to": {
+      "type": "object",
+      "properties": {
+        "asset_type": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
     "steps": {
       "type": "array",
       "minItems": 1,
       "items": {
         "type": "object",
-        "required": ["id", "text", "ask", "answer"],
+        "required": [
+          "id",
+          "text",
+          "ask",
+          "answer"
+        ],
         "additionalProperties": false,
         "properties": {
-          "id": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
-          "text": { "type": "string", "description": "The check as written on the form." },
-          "ask": { "type": "string", "maxLength": 140, "description": "The spoken question, short." },
-          "answer": { "enum": ["pass_fail", "pass_fail_na", "reading", "photo"] },
-          "unit": { "type": "string" },
-          "min": { "type": "number" },
-          "max": { "type": "number" },
-          "photo": { "enum": ["always", "on_fail", "never"], "default": "never" },
-          "on_fail": { "type": "object", "properties": { "create": { "type": "string" } }, "required": ["create"], "additionalProperties": false }
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]*$"
+          },
+          "text": {
+            "type": "string",
+            "description": "The check as written on the form."
+          },
+          "ask": {
+            "type": "string",
+            "maxLength": 140,
+            "description": "The spoken question, short."
+          },
+          "answer": {
+            "enum": [
+              "pass_fail",
+              "pass_fail_na",
+              "reading",
+              "photo"
+            ]
+          },
+          "unit": {
+            "type": "string"
+          },
+          "min": {
+            "type": "number"
+          },
+          "max": {
+            "type": "number"
+          },
+          "photo": {
+            "enum": [
+              "always",
+              "on_fail",
+              "never"
+            ],
+            "default": "never"
+          },
+          "on_fail": {
+            "type": "object",
+            "properties": {
+              "create": {
+                "type": "string"
+              },
+              "fields": {
+                "type": "object",
+                "description": "Field values for the record a failed step creates, for example a hazard type."
+              }
+            },
+            "required": [
+              "create"
+            ],
+            "additionalProperties": false
+          }
         }
       }
+    },
+    "scope": {
+      "enum": [
+        "asset",
+        "location"
+      ],
+      "default": "asset",
+      "description": "asset: done on one door or piece of equipment. location: done in a room or area."
     }
   }
 }

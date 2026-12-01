@@ -14,11 +14,12 @@ spec: the glasses come early because they are the part with the most unknowns.
 | 6 | Display glasses: Ray-Ban Display messages from the spec | Demo runs with the short display labels |
 | 7 | Offline and sync | Capture in airplane mode, reconnect: one copy of each item, correct times |
 | 8 | Second workflow (safety observation) as new files only, then a step-based checklist (commissioning) **(built 2026-12-01: `safety_observation.json` with its own fields, no agent code for it; door commissioning checklist with readings, photos and failed steps that become deficiency drafts; dashboard Checklists tab; tests pass on PGlite and Postgres. Evals pass with Haiku: checklist 6/6 turns, safety observation 3/3, after one fix for a repeated answer on the photo turn)** | No agent code changes for the first; the step engine for the second |
+| 9 | Repair by voice, more checklists, PDF reports, editing workflows and checklists in the dashboard **(built 2026-12-01: deficiency v3 lets the assignee submit a repair by voice after a read-back and a yes; fire door inspection and a room-level daily safety walk; PDF report for a record and for a checklist; Setup tab with versioned saves. 45 tests pass on PGlite and Postgres. To do: evals `repair` and `safety-walk` with the real model)** | A contractor finishes a repair hands-free; a supervisor changes a checklist without editing files |
 
 ## After the MVP: toward the full product
 
-- Reports and exports; handover workflow. (A first shift summary is in the dashboard.)
-- Admin screens to build workflows without editing JSON.
+- Handover workflow; project-wide exports. (Shift summary, and PDF reports for a record or a checklist, are in the dashboard.)
+- Workflow editor as a form (today: JSON with a plain-language view; checklists already have a form).
 - Integrations with a company's issue register and document system.
 - Several companies in one installation; Android.
 - AI-suggested hazards from photos (links to the VLM research); indoor positioning; overlays.
@@ -29,7 +30,8 @@ spec: the glasses come early because they are the part with the most unknowns.
 - [ ] File storage: Supabase Storage or Cloudflare R2.
 - [x] Text-to-speech: iOS AVSpeechSynthesizer for now (no service needed). Revisit for a more natural voice.
 - [x] Agent model: Claude Haiku 5.5 through the AI Gateway (passed the first eval run; fast and cheap). Sonnet 5.5 stays an option (`AGENT_MODEL`) if the evals show Haiku missing rules.
-- [ ] Should the agent be allowed to submit a repair (`submit_repair`) when the contractor says so and confirms? Today it is not (`agent_allowed: false`), so phase 5's contractor step needs the phone screen. One line in `config/workflows/deficiency.json`.
+- [x] The agent may submit a repair when the assignee says so and confirms (decided 2026-12-01; deficiency v3).
+- [ ] Who may change workflows and checklists in the dashboard: today reviewers and admins.
 - [ ] Which records workers may file directly; how an urgent hazard reaches a supervisor at once.
 - [ ] Photo and voice-note retention period.
 - [ ] Embedding model (the schema assumes 1536 dimensions). Search is full-text until this is chosen.

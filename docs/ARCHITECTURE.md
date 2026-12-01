@@ -109,3 +109,30 @@ a reading with limits (pass or fail is worked out from the number), and a photo.
   instructions carry the next step's question, so the model asks one step at a time.
 - The dashboard has a Checklists tab: progress, failures, and each step with its reading,
   photo, and a link to the deficiency it made.
+
+## Repair by voice, more checklists, reports, setup (phase 9)
+
+**Repair by voice.** In deficiency v3, `submit_repair` is `agent_allowed`. The tool `submit_repair`
+needs a photo of the finished repair, then reads the repair back ("Mark the repair on D214A as done,
+with this photo?"). Only a yes in the worker's next reply submits it; a yes in the same turn is refused,
+and a read-back with no answer is dropped after one turn. The service still checks that the person is
+the one assigned the work. Records made under v1 or v2 keep the old rule (phone screen only).
+
+**Room checklists.** A checklist has `"scope": "location"` for a room or area (the daily safety walk),
+or is done on one asset (default). One open run per checklist and door, or per checklist and room
+(migration 0006). A failed step can set field values on the record it makes (`on_fail.fields`, for
+example `hazard_type: fall`); anything not set is asked. Checklists now: door commissioning, fire door
+inspection, daily safety walk.
+
+**Reports.** `GET /records/:id/report` and `GET /checklists/:id/report` return a PDF (pdf-lib, no
+browser needed): summary, photos (JPEG and PNG), work, the full History; or every checklist step, the
+records failed steps made, and their photos. Same access as the page. Times are in the reader's time zone
+(the link sends it; `SAFESIGHT_TIME_ZONE` or UTC otherwise).
+
+**Setup (dashboard editing).** Reviewers and admins change checklists (a form) and record types (JSON
+with a plain-language view and "the assistant may do this" switches) on the Setup tab. A save never
+changes a version: it adds the next one, with who saved it and a note (migration 0007). Records and runs
+keep the version they started with. The rules are in `packages/tools/src/config-check.js`, used both by
+the dashboard and by `npm run check`, so a change refused by one is refused by the other. Edits live in
+the database: "Download JSON" gives the file to put in `config/`, and `npm run db:setup` says when a file
+and the database differ.
