@@ -33,6 +33,9 @@ async function upload(projectId: string, blob: Blob, contentType: string, kind: 
   return saved.evidenceId;
 }
 
+/** Examples on an empty chat: one for each thing Safi does. Tapping one puts it in the message box. */
+const TRY = ["I'm in Room 214", 'What is still open here?', 'What do I need to do today?', 'Start the safety walk'];
+
 export function AssistantChat({ projectId, rooms, initialLines, initialState }: {
   projectId: string; rooms: { name: string; qr: string }[]; initialLines: ChatLine[]; initialState: AgentState;
 }) {
@@ -162,7 +165,11 @@ export function AssistantChat({ projectId, rooms, initialLines, initialState }: 
           <div className="chat-empty">
             <img src="/safi/hello-256.png" alt="Safi waving" width={96} height={96} />
             <strong>Hey there, I&apos;m Safi. How can I help on site today?</strong>
-            <span>Try “I&apos;m on Level 2, Room 214”, then “Work on door D214A”, “Which closer is specified here?”, or add a photo and say “Capture this, the closer is missing.”</span>
+            <span>Say where you are, then ask or report something. Tap an example to start:</span>
+            <div className="try">
+              {TRY.map((t) => <button key={t} type="button" className="chip" onClick={() => setText(t)}>{t}</button>)}
+            </div>
+            <span className="hint">To report a problem, add a photo and say what is wrong.</span>
           </div>
         )}
         {lines.map((l, i) => (

@@ -367,3 +367,6 @@ ul.items { padding-left: 8px; }
 .bubble.agent:not(.first) { margin-left: 38px; }
 .bubble .safi-face { position: absolute; left: -38px; top: 2px; border-radius: 50%; max-width: none; }
 .chat-empty img { width: 96px; height: 96px; }
+.chat-empty .try { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin: 4px 0; }
+.chat-empty .try .chip { font: inherit; font-size: 14px; cursor: pointer; background: var(--white); border: 1px solid var(--line-strong); border-radius: 999px; padding: 6px 14px; color: var(--ink); }
+.chat-empty .try .chip:hover { border-color: var(--black); }
