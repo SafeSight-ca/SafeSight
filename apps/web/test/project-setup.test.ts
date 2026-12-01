@@ -154,3 +154,22 @@ test('QR labels for rooms and any asset; scanning an asset label tells the assis
   assert.equal(r.state.location?.source, 'qr_scanned');
   assert.equal(r.state.asset?.tag, 'GEN-1');
 });
+
+test('what goes inside what: levels in buildings, rooms in levels; the wrong kind is refused with what fits there', async () => {
+  const db = await createTestDb();
+  const S = as(db, IDS.supervisor);
+  await assert.rejects(addLocation(S, { projectId: P, kind: 'level', name: 'Level 9' }), /a level cannot go in the top of the project; there you can add a building or an area/);
+  await assert.rejects(addLocation(S, { projectId: P, kind: 'room', name: 'Lost room' }), /a room cannot go in the top/);
+  await assert.rejects(addLocation(S, { projectId: P, parentId: IDS.room214, kind: 'level', name: 'Level X' }), /a level cannot go in a room; there you can add an area/);
+  await assert.rejects(addLocation(S, { projectId: P, parentId: IDS.room214, kind: 'building', name: 'B' }), /a building cannot go in a room/);
+  const { locationId: yard } = await addLocation(S, { projectId: P, kind: 'area', name: 'Laydown yard' });
+  await addLocation(S, { projectId: P, parentId: yard, kind: 'room', name: 'Site office' });
+  const { locationId: closet } = await addLocation(S, { projectId: P, parentId: IDS.room214, kind: 'area', name: 'Closet' });
+  // Moving and changing kind follow the same rules, for the place and for what is inside it.
+  await assert.rejects(updateLocation(S, { projectId: P, locationId: IDS.room216, parentId: IDS.room214 }), /a room cannot go in a room/);
+  await assert.rejects(updateLocation(S, { projectId: P, locationId: IDS.level2, kind: 'room' }), /Room 214 \(a room\) is inside it, and a room cannot hold a room/);
+  await updateLocation(S, { projectId: P, locationId: closet, parentId: yard });
+  const r = await importPlaces(S, { projectId: P, csv: 'building,level,room\n,Level 9,Room 1\n,,Room 2\nBuilding A,,Room 3' });
+  assert.deepEqual(r.errors.map((e) => e.message), ['a level needs its building', 'a room needs its building (or an area it is in)']);
+  assert.deepEqual(r.newPlaces, ['Building A / Room 3']);
+});

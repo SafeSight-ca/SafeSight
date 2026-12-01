@@ -17,6 +17,29 @@ export const ROLE_LABEL: Record<Role, string> = { worker: 'Worker', reviewer: 'S
 export const KINDS = ['building', 'level', 'room', 'area'] as const;
 export type Kind = (typeof KINDS)[number];
 
+/**
+ * What may go inside what. At the top: buildings and site areas (a yard, a parking lot).
+ * A building holds levels (or rooms and areas when it has one floor); a level holds rooms
+ * and areas; a room may hold small areas; an area (a wing, a yard) may hold rooms and areas.
+ */
+export const CHILD_KINDS: Record<Kind | 'top', Kind[]> = {
+  top: ['building', 'area'],
+  building: ['level', 'room', 'area'],
+  level: ['room', 'area'],
+  room: ['area'],
+  area: ['room', 'area'],
+};
+const KIND_WORD: Record<Kind | 'top', string> = { top: 'the top of the project', building: 'a building', level: 'a level', room: 'a room', area: 'an area' };
+
+const an = (k: Kind) => `${k === 'area' ? 'an' : 'a'} ${k}`;
+
+function checkNesting(parentKind: Kind | null, kind: Kind) {
+  const allowed = CHILD_KINDS[parentKind ?? 'top'];
+  if (!allowed.includes(kind)) {
+    throw invalid(`${an(kind)} cannot go in ${KIND_WORD[parentKind ?? 'top']}; there you can add ${allowed.map(an).join(' or ')}`);
+  }
+}
+
 async function setupRole(tx: Queryable, projectId: string, userId: string) {
   const role = await roleIn(tx, projectId, userId);
   if (!SETUP.includes(role)) throw notAllowed('only a supervisor or admin can set up the project');
@@ -139,7 +162,7 @@ export async function listPlaces(ctx: Ctx, input: { projectId: string }) {
 }
 
 async function locationIn(tx: Queryable, projectId: string, id: string) {
-  const l = await one<{ id: string; project_id: string; parent_id: string | null }>(tx, 'select id, project_id, parent_id from locations where id = $1', [id]);
+  const l = await one<{ id: string; project_id: string; parent_id: string | null; kind: Kind }>(tx, 'select id, project_id, parent_id, kind::text as kind from locations where id = $1', [id]);
   if (!l || l.project_id !== projectId) throw notFound('location');
   return l;
 }
@@ -156,7 +179,8 @@ export async function addLocation(ctx: Ctx, input: { projectId: string; parentId
     if (!KINDS.includes(input.kind)) throw invalid(`a place is a ${KINDS.join(', a ')}`);
     const name = clean(input.name, 'the name', 80);
     const parentId = input.parentId || null;
-    if (parentId) await locationIn(tx, input.projectId, parentId);
+    const parent = parentId ? await locationIn(tx, input.projectId, parentId) : null;
+    checkNesting(parent?.kind ?? null, input.kind);
     if (await siblingNamed(tx, input.projectId, parentId, name)) throw new AppError('CONFLICT', `there is already a place called "${name}" there`);
     const [l] = await tx.query<{ id: string }>('insert into locations (project_id, parent_id, kind, name, qr_code) values ($1, $2, $3, $4, $5) returning id',
       [input.projectId, parentId, input.kind, name, newCode('SS-L')]);
@@ -179,6 +203,14 @@ export async function updateLocation(ctx: Ctx, input: { projectId: string; locat
     }
     const name = input.name === undefined ? null : clean(input.name, 'the name', 80);
     if (input.kind && !KINDS.includes(input.kind)) throw invalid(`a place is a ${KINDS.join(', a ')}`);
+    const kind = input.kind ?? l.kind;
+    const parentKind = parentId ? (await locationIn(tx, input.projectId, parentId)).kind : null;
+    if (parentId !== l.parent_id || kind !== l.kind) checkNesting(parentKind, kind);
+    if (kind !== l.kind) {
+      for (const c of await tx.query<{ kind: Kind; name: string }>('select kind::text as kind, name from locations where parent_id = $1', [l.id])) {
+        if (!CHILD_KINDS[kind].includes(c.kind)) throw invalid(`${c.name} (${an(c.kind)}) is inside it, and ${an(kind)} cannot hold ${an(c.kind)}`);
+      }
+    }
     const finalName = name ?? (await one<{ name: string }>(tx, 'select name from locations where id = $1', [l.id]))!.name;
     if (await siblingNamed(tx, input.projectId, parentId, finalName, l.id)) throw new AppError('CONFLICT', `there is already a place called "${finalName}" there`);
     await tx.query('update locations set name = $2, parent_id = $3, kind = coalesce($4::location_kind, kind) where id = $1', [l.id, finalName, parentId, input.kind ?? null]);
@@ -318,6 +350,8 @@ export async function importPlaces(ctx: Ctx, input: { projectId: string; csv: st
         if (get('room') && get('area')) throw invalid('a row has a room or an area, not both');
         const parts = ([['building', get('building')], ['level', get('level')], [get('room') ? 'room' : 'area', get('room') || get('area')]] as Array<[Kind, string]>).filter(([, v]) => v);
         if (!parts.length) throw invalid('no building, level, room or area');
+        if (parts[0][0] === 'level') throw invalid('a level needs its building');
+        if (parts[0][0] === 'room' && parts.length === 1) throw invalid('a room needs its building (or an area it is in)');
         let parent: string | null = null;
         let path = '';
         for (const [kind, raw] of parts) {

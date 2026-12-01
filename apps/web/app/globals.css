@@ -315,3 +315,12 @@ a.btn.disabled { pointer-events: none; opacity: .5; }
 .who a.me { color: #bdbdbd; text-decoration: none; }
 .who a.me:hover { color: var(--white); }
 @media (max-width: 1440px) { .topbar { gap: 14px; padding: 0 18px; } .nav a { padding: 0 8px; font-size: 13.5px; } .who .role { display: none; } .project-switch { max-width: 150px; } }
+/* Tree v2: guide lines show what is inside what; actions always visible. */
+.place-row .row-tools, .item-row .row-tools { display: flex; opacity: .35; transition: opacity .12s; }
+.place-row:hover .row-tools, .item-row:hover .row-tools, .place-row:focus-within .row-tools, .item-row:focus-within .row-tools { opacity: 1; }
+.inside { margin-left: 17px; padding-left: 14px; border-left: 2px solid var(--line); }
+ul.places { padding-left: 0; }
+ul.items { padding-left: 8px; }
+.inside > .inline-form { margin: 4px 0 6px; }
+.form-title { flex-basis: 100%; font-size: 13px; font-weight: 600; color: var(--muted); }
+.nest-help { margin-top: 10px; }
