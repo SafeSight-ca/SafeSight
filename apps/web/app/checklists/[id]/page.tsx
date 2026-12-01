@@ -37,7 +37,7 @@ export default async function ChecklistRunPage({ params }: { params: Promise<{ i
   const me = await getMe(ctx);
   const project = me.projects.find((p) => p.id === run.projectId);
   return (
-    <Shell projectId={run.projectId} projectName={project?.name} userName={me.user.name} role={project?.role}>
+    <Shell projectId={run.projectId} projectName={project?.name} userName={me.user.name} role={project?.role} projects={me.projects as Array<{ id: string; name: string; role: string }>}>
       <p className="back"><Link href={`/p/${run.projectId}/checklists`}>← Checklists</Link></p>
       <div className="page-head">
         <div>

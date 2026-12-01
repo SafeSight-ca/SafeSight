@@ -3,7 +3,7 @@ import type { Message } from '@safesight/tools';
 import { one, withActor } from '../db';
 import { actorOf, roleIn, type Ctx } from '../context';
 import { invalid } from '../errors';
-import { findLocations } from '../services/places';
+import { findLocations, locationPaths } from '../services/places';
 import { loadSession, saveSession, type AgentState } from './session';
 import { situation, type RecordType, type Situation } from './prompt';
 import { getRun } from '../services/checklists';
@@ -65,16 +65,23 @@ export async function runAgentTurn(userCtx: Ctx, input: AgentTurnInput): Promise
   const session = await loadSession(ctx, input.projectId, { fresh: input.newSession });
   const state: AgentState = structuredClone(session.state ?? {});
 
-  // A scanned room code is a confirmation in itself (location_source qr_scanned).
+  // A scanned code is a confirmation in itself (location_source qr_scanned): a room's code
+  // sets the room; a code on a door or other asset sets its room and the asset.
   let scannedNow: string | undefined;
   if (input.qrCode) {
-    const { matches } = await findLocations(ctx, { projectId: input.projectId, query: input.qrCode });
-    const m = matches.find((x) => x.qr_code === input.qrCode);
+    const code = input.qrCode.trim();
+    const asset = await scannedAsset(ctx, input.projectId, code);
+    const room = asset ? null : (await findLocations(ctx, { projectId: input.projectId, query: code })).matches.find((x) => x.qr_code === code);
+    const m = asset?.location ?? room;
     if (m) {
       if (state.location?.id !== m.id) delete state.asset;
       state.location = { id: m.id, name: m.name, path: m.path, source: 'qr_scanned' };
       delete state.pendingLocation;
       scannedNow = m.name;
+    }
+    if (asset) {
+      state.asset = { id: asset.id, tag: asset.tag, type: asset.type };
+      scannedNow = `${asset.tag} (${asset.type}) in ${asset.location.name}`;
     }
   }
 
@@ -125,4 +132,15 @@ function toMessage(text: string): Message {
   const speak = text.replace(/[*_#`]/g, '').replace(/\s+/g, ' ').trim();
   const first = speak.split(/(?<=[.?!])\s/)[0];
   return first.length <= 40 ? { speak, display: first } : { speak };
+}
+
+/** The asset with this QR code, and its room. */
+async function scannedAsset(ctx: Ctx, projectId: string, code: string) {
+  return withActor(ctx.db, actorOf(ctx), async (tx) => {
+    const a = await one<{ id: string; tag: string; type: string; location_id: string; name: string }>(tx,
+      `select a.id, a.tag, a.type, a.location_id, l.name from assets a join locations l on l.id = a.location_id where a.project_id = $1 and a.qr_code = $2`, [projectId, code]);
+    if (!a) return null;
+    const paths = await locationPaths(tx, [a.location_id]);
+    return { id: a.id, tag: a.tag, type: a.type, location: { id: a.location_id, name: a.name, path: paths.get(a.location_id) ?? a.name } };
+  });
 }

@@ -24,7 +24,7 @@ for (const p of people) {
   const { data, error } = await sb.auth.admin.createUser({ email: p.email, password, email_confirm: true });
   if (error) { console.error(`${p.email}: ${error.message}`); continue; }
   const id = data.user.id;
-  const a = await sb.from('profiles').upsert({ id, name: p.name });
+  const a = await sb.from('profiles').upsert({ id, name: p.name, email: p.email });
   const b = await sb.from('project_members').upsert({ project_id: PROJECT_ID, user_id: id, role: p.role });
   if (a.error || b.error) { console.error(`${p.email}: ${(a.error ?? b.error).message}`); continue; }
   out.push({ ...p, id, password });

@@ -136,3 +136,29 @@ keep the version they started with. The rules are in `packages/tools/src/config-
 the dashboard and by `npm run check`, so a change refused by one is refused by the other. Edits live in
 the database: "Download JSON" gives the file to put in `config/`, and `npm run db:setup` says when a file
 and the database differ.
+
+## Project setup (phase 10)
+
+Setup has four parts: **Project** (name, time zone for reports, camera switch, a checklist of what
+is left to do), **People**, **Places and items**, and **Checklists and record types**.
+
+- **New project.** Any supervisor or admin can start one (top-bar menu, "New project…"). They become
+  its admin, and the latest record types and checklists of a project they choose are copied in as
+  version 1. Documents are not copied.
+- **Places and items.** Places are buildings, levels, rooms and areas, in a tree. Items are anything
+  with a tag: doors, windows, panels, extinguishers, equipment; the type is free text. Each place
+  and item gets its own QR code (`SS-L-…`, `SS-A-…`; older codes stay). A place or item that records,
+  checklists, evidence or documents point to cannot be removed, only renamed or moved.
+- **Spreadsheet import.** CSV with the columns building, level, room, area, tag, type, description,
+  commas or semicolons. "Check" runs the whole import and rolls it back, so the preview is exactly
+  what "Import" will do. A tag that exists is moved or updated; bad rows are listed by line and
+  skipped. "Export" writes the same columns (plus the QR codes), so a round trip changes nothing.
+- **QR labels.** A PDF of 4 × 2 inch labels, 10 a page (Avery 5163), for rooms, items, or both,
+  for the whole project or one part of it. Scanning a room's label sets the room; scanning an
+  item's label sets its room and the item (`location_source = qr_scanned`).
+- **People.** Add a person by name, email and role (worker, supervisor, contractor, admin). A new
+  account gets a temporary password, shown once to the person who added them; someone with an
+  account already just joins. Only an admin can make or remove an admin. A project always keeps
+  at least one supervisor or admin. Anyone can change their own password (click your name).
+  Accounts are Supabase Auth users made with the service key (`lib/accounts.ts`); in local
+  development without Supabase a stand-in keeps them in the database.

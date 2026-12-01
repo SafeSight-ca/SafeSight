@@ -3,6 +3,7 @@ import { one } from './db';
 import { notAllowed, notFound } from './errors';
 import type { Role, WorkflowDefinition } from './workflow';
 import type { FileStorage } from './storage';
+import type { Accounts } from './accounts';
 
 /** Everything a service needs to know about the caller. */
 export interface Ctx {
@@ -10,6 +11,8 @@ export interface Ctx {
   userId: string;
   actorType: ActorType;
   storage?: FileStorage;
+  /** Sign-in accounts, for adding people (People page). */
+  accounts?: Accounts;
 }
 
 export const actorOf = (ctx: Ctx) => ({ userId: ctx.userId, actorType: ctx.actorType });

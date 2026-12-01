@@ -6,6 +6,12 @@ import { AppError } from './errors';
 import type { Ctx } from './context';
 import { createOpenAITranscriber, type Transcriber } from './voice/transcriber';
 import { devMode, localStorage } from './dev';
+import { localAccounts, supabaseAccounts, type Accounts } from './accounts';
+
+/** Sign-in accounts: Supabase Auth, or a local stand-in in development without Supabase. */
+export function getAccounts(): Accounts {
+  return devMode() && !process.env.SUPABASE_SERVICE_ROLE_KEY ? localAccounts() : supabaseAccounts(supabaseAdmin);
+}
 
 let db: Db | undefined;
 let storage: FileStorage | undefined;

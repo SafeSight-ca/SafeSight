@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import type { Db, Queryable } from '../lib/db';
 import type { Ctx } from '../lib/context';
+import { localAccounts } from '../lib/accounts';
 import type { FileStorage } from '../lib/storage';
 import { createPostgresDb } from '../lib/db-postgres';
 import postgres from 'postgres';
@@ -88,7 +89,7 @@ export const fakeStorage: FileStorage = {
   download: async (path) => ({ data: new TextEncoder().encode(`audio:${path}`).buffer as ArrayBuffer, contentType: 'audio/wav' }),
 };
 
-export const as = (db: Db, userId: string, actorType: 'user' | 'ai' = 'user'): Ctx => ({ db, userId, actorType, storage: fakeStorage });
+export const as = (db: Db, userId: string, actorType: 'user' | 'ai' = 'user'): Ctx => ({ db, userId, actorType, storage: fakeStorage, accounts: localAccounts() });
 
 let n = 0;
 /** Deterministic client ids for tests. */

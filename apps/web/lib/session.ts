@@ -4,7 +4,7 @@ import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { createClient } from '@supabase/supabase-js';
 import type { Ctx } from './context';
-import { getDb, getStorage } from './server';
+import { getAccounts, getDb, getStorage } from './server';
 import { DEV_USER_COOKIE, devMode } from './dev';
 
 /** Dashboard session: Supabase tokens in httpOnly cookies (the browser's scripts never see them). */
@@ -29,13 +29,13 @@ export const getSession = cache(async (): Promise<Ctx | null> => {
   const jar = await cookies();
   if (devMode()) {
     const devUser = jar.get(DEV_USER_COOKIE)?.value;
-    if (devUser) return { db: getDb(), userId: devUser, actorType: 'user', storage: getStorage() };
+    if (devUser) return { db: getDb(), userId: devUser, actorType: 'user', storage: getStorage(), accounts: getAccounts() };
   }
   const token = jar.get(ACCESS_COOKIE)?.value;
   if (!token) return null;
   const { data, error } = await authClient().auth.getUser(token);
   if (error || !data.user) return null;
-  return { db: getDb(), userId: data.user.id, actorType: 'user', storage: getStorage() };
+  return { db: getDb(), userId: data.user.id, actorType: 'user', storage: getStorage(), accounts: getAccounts() };
 });
 
 /** For pages: the session, or a redirect to the sign-in page. */

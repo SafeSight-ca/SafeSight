@@ -160,7 +160,7 @@ export async function startChecklist(ctx: Ctx, input: { projectId: string; asset
       for (const t of here) { const r = await openRun(t); if (r) open.push(r); }
       if (open.length === 1) return { runId: open[0].id, resumed: true };
       if (here.length !== 1) {
-        if (!here.length) throw invalid(asset || locationId ? 'there is no checklist here' : 'which door or room?', { ask: 'Which door or room is the checklist for?', need: 'asset' });
+        if (!here.length) throw invalid(asset || locationId ? 'there is no checklist here' : 'which item or room?', { ask: 'Which item or room is the checklist for?', need: 'asset' });
         const names = here.map((t) => t.definition.title).join(', or ');
         throw invalid(`which checklist: ${names}?`, { ask: `Which one: ${names}?` });
       }
@@ -169,7 +169,8 @@ export async function startChecklist(ctx: Ctx, input: { projectId: string; asset
 
     const scope = tpl.definition.scope ?? 'asset';
     if (scope === 'asset') {
-      if (!asset) throw invalid(`${tpl.definition.title} is done on one door`, { ask: 'Which door is this checklist for?', need: 'asset' });
+      const kind = tpl.definition.applies_to?.asset_type ?? 'door or item';
+      if (!asset) throw invalid(`${tpl.definition.title} is done on one ${kind}`, { ask: `Which ${kind} is this checklist for?`, need: 'asset' });
       const want = tpl.definition.applies_to?.asset_type;
       if (want && asset.type !== want) throw invalid(`${tpl.definition.title} is for a ${want}, and ${asset.tag} is a ${asset.type}`);
     } else if (!locationId) {

@@ -1,11 +1,19 @@
 import Link from 'next/link';
 import { signOut } from '@/app/actions';
 import { NavLinks } from './NavLinks';
+import { ProjectSwitcher } from './ProjectSwitcher';
 
 /** Top bar with the four dashboard views. */
-export function Shell({ projectId, projectName, userName, role, children }: {
-  projectId: string; projectName?: string; userName?: string | null; role?: string; children: React.ReactNode;
+const ROLE_NAME: Record<string, string> = { worker: 'worker', reviewer: 'supervisor', assignee: 'contractor', admin: 'admin' };
+
+export function Shell({ projectId, projectName, userName, role, projects, children }: {
+  projectId: string; projectName?: string; userName?: string | null; role?: string;
+  /** All the person's projects, for the switcher. */
+  projects?: Array<{ id: string; name: string; role: string }>;
+  children: React.ReactNode;
 }) {
+  const list = projects ?? [{ id: projectId, name: projectName ?? '', role: role ?? '' }];
+  const canCreate = list.some((p) => p.role === 'reviewer' || p.role === 'admin');
   return (
     <>
       <header className="topbar">
@@ -15,8 +23,8 @@ export function Shell({ projectId, projectName, userName, role, children }: {
         </Link>
         <NavLinks projectId={projectId} />
         <div className="who">
-          <span className="project">{projectName}</span>
-          <span><span className="name">{userName}</span>{role ? <span className="role"> · {role}</span> : null}</span>
+          <ProjectSwitcher current={projectId} projects={list} canCreate={canCreate && !!projects} />
+          <Link href="/account" className="me" title="Your account"><span className="name">{userName}</span>{role ? <span className="role"> · {ROLE_NAME[role] ?? role}</span> : null}</Link>
           <form action={signOut}><button type="submit">Sign out</button></form>
         </div>
       </header>

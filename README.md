@@ -38,6 +38,16 @@ npm run check        # validates workflows, tests schema + API in a local Postgr
 Seed data is made up: Demo Tower, Level 2, Rooms 214 and 216, doors D214A / D214B / D216A,
 and a hardware schedule (Rev C current, Rev B superseded).
 
+## Setting up a real project
+
+In the dashboard, **Setup** (supervisors and admins):
+
+1. Top-bar menu: **New project…** (you become its admin; checklists and record types are copied in).
+2. **Places and items**: add buildings, levels, rooms, areas and the items in them (doors, windows,
+   panels, equipment), or import a CSV (download the template there). Then **Download labels** and
+   put the QR labels up.
+3. **People**: add each person with their email and role. Give them the temporary password shown.
+
 ## Changing a workflow
 
 In the dashboard: **Setup** tab, then the record type. Or edit or add a file in

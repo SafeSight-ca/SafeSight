@@ -27,7 +27,7 @@ export default async function ChecklistSetup({ params, searchParams }: { params:
   const oldVersion = !!data.row && data.row.version !== latest;
   return (
     <>
-      <p className="back"><Link href={`/p/${projectId}/setup`}>← Setup</Link></p>
+      <p className="back"><Link href={`/p/${projectId}/setup/rules`}>← Checklists and record types</Link></p>
       <div className="page-head">
         <div>
           <h1>{isNew ? 'New checklist' : data.row!.definition.title}</h1>

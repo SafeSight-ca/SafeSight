@@ -1,61 +1,41 @@
 import Link from 'next/link';
 import { projectPage } from '@/lib/page-context';
-import { listDefinitions } from '@/lib/services/definitions';
-import { Time } from '@/components/Time';
+import { getProjectSettings } from '@/lib/services/project-setup';
+import { ProjectForm } from '@/components/ProjectForm';
 
 export const dynamic = 'force-dynamic';
-export const metadata = { title: 'Setup' };
+export const metadata = { title: 'Project setup' };
 
-export default async function Setup({ params }: { params: Promise<{ projectId: string }> }) {
+export default async function ProjectSetup({ params }: { params: Promise<{ projectId: string }> }) {
   const { projectId } = await params;
   const { ctx } = await projectPage(projectId);
-  const { canEdit, workflows, checklists } = await listDefinitions(ctx, { projectId });
-  const who = (by: string | null) => by ?? 'config file';
+  const s = await getProjectSettings(ctx, { projectId });
+  const steps = [
+    { done: s.counts.locations > 0, text: 'Add the buildings, levels, rooms and areas', href: 'places' },
+    { done: s.counts.assets > 0, text: 'Add the doors, windows, panels and other items, or import a spreadsheet', href: 'places' },
+    { done: s.counts.locations > 0, text: 'Print the QR labels and put them up', href: 'places#qr' },
+    { done: s.counts.people > 1, text: 'Add the people and their roles', href: 'people' },
+    { done: true, text: 'Check the checklists and record types', href: 'rules' },
+  ];
   return (
     <>
       <div className="page-head">
         <div>
-          <h1>Setup</h1>
-          <p className="sub">The record types and checklists the assistant uses. A change is saved as a new version: records and checklists already started keep the version they began with.</p>
+          <h1>Project setup</h1>
+          <p className="sub">{s.counts.locations} places · {s.counts.assets} items · {s.counts.people} people · {s.counts.records} records</p>
         </div>
-        {canEdit && <Link className="btn" href={`/p/${projectId}/setup/checklists/new`}>New checklist</Link>}
+        {s.canEdit && <Link className="btn" href="/projects/new">New project</Link>}
       </div>
       <div className="grid2">
-        <section className="section">
-          <h2>Checklists</h2>
-          <table>
-            <thead><tr><th>Checklist</th><th>Done on</th><th>Steps</th><th>Version</th></tr></thead>
-            <tbody>
-              {checklists.map((c) => (
-                <tr key={c.name}>
-                  <td><Link href={`/p/${projectId}/setup/checklists/${c.name}`}><strong>{c.title}</strong></Link>
-                    {c.latest.definition.description && <div className="hint">{c.latest.definition.description}</div>}</td>
-                  <td>{(c.latest.definition.scope ?? 'asset') === 'location' ? 'A room' : `A ${c.latest.definition.applies_to?.asset_type ?? 'asset'}`}</td>
-                  <td>{c.latest.definition.steps.length}</td>
-                  <td>v{c.latest.version}<div className="hint">{who(c.latest.by)} · <Time value={c.latest.created_at} mode="date" /></div></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </section>
-        <section className="section">
-          <h2>Record types</h2>
-          <table>
-            <thead><tr><th>Type</th><th>Statuses</th><th>Version</th></tr></thead>
-            <tbody>
-              {workflows.map((w) => (
-                <tr key={w.name}>
-                  <td><Link href={`/p/${projectId}/setup/workflows/${w.name}`}><strong>{w.title}</strong></Link>
-                    {w.latest.definition.description && <div className="hint">{w.latest.definition.description}</div>}</td>
-                  <td>{Object.keys(w.latest.definition.statuses).length}</td>
-                  <td>v{w.latest.version}<div className="hint">{who(w.latest.by)} · <Time value={w.latest.created_at} mode="date" /></div></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <ProjectForm projectId={projectId} canEdit={s.canEdit} initial={{ name: s.name, timeZone: s.timeZone, cameraEnabled: s.cameraEnabled }} />
+        <section className="card section">
+          <h2>Getting a project ready</h2>
+          <ol className="todo">
+            {steps.map((x) => <li key={x.text} className={x.done ? 'done' : undefined}><Link href={`/p/${projectId}/setup/${x.href}`}>{x.text}</Link></li>)}
+          </ol>
         </section>
       </div>
-      {!canEdit && <p className="hint" style={{ marginTop: 16 }}>Only a reviewer or admin can change these.</p>}
+      {!s.canEdit && <p className="hint">Only a supervisor or admin can change the project.</p>}
     </>
   );
 }

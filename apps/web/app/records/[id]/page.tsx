@@ -49,7 +49,7 @@ export default async function RecordPage({ params }: { params: Promise<{ id: str
   const pendingRequest = (data.requests as Row[]).find((q) => q.status === 'pending');
 
   return (
-    <Shell projectId={projectId} projectName={project?.name} userName={me.user.name} role={data.role}>
+    <Shell projectId={projectId} projectName={project?.name} userName={me.user.name} role={data.role} projects={me.projects as Array<{ id: string; name: string; role: string }>}>
       <p className="back"><Link href={`/p/${projectId}/review`}>← Review queue</Link></p>
       <div className="page-head">
         <div>

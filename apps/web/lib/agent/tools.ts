@@ -118,11 +118,11 @@ export function agentTools(t: AgentToolsContext) {
     }),
 
     find_asset: tool({
-      description: 'Find a door or piece of equipment by its tag or what the worker said. A single match in the confirmed room becomes the active asset.',
+      description: 'Find a door, window, panel or other item by its tag or what the worker said. A single match in the confirmed room becomes the active asset.',
       inputSchema: z.object({ query: z.string().describe('e.g. "door D214A"') }),
       execute: guarded(t, 'find_asset', async ({ query }: { query: string }) => {
         const { matches } = await findAssets(ctx, { projectId, query, locationId: state.location?.id });
-        if (!matches.length) return fail('NOT_FOUND', `nothing matches "${query}"`, 'Which door is it? Say the tag on the frame.');
+        if (!matches.length) return fail('NOT_FOUND', `nothing matches "${query}"`, 'Which door or item is it? Say the tag on it.');
         const here = matches.filter((m) => m.in_location);
         if (here.length === 1) {
           const a = here[0];
@@ -158,7 +158,7 @@ export function agentTools(t: AgentToolsContext) {
     }),
 
     find_open_items: tool({
-      description: 'Open records (not closed or dismissed) for the active door, or else the confirmed room.',
+      description: 'Open records (not closed or dismissed) for the active door or item, or else the confirmed room.',
       inputSchema: z.object({ scope: z.enum(['door', 'room']).optional().describe('Default: door if one is active, else room') }),
       execute: guarded(t, 'find_open_items', async ({ scope }: { scope?: 'door' | 'room' }) => {
         const useDoor = scope ? scope === 'door' : !!state.asset;
@@ -172,7 +172,7 @@ export function agentTools(t: AgentToolsContext) {
     }),
 
     draft_record: tool({
-      description: 'Create a DRAFT record in the confirmed room, on the active door, with the captured evidence. Never approves anything.',
+      description: 'Create a DRAFT record in the confirmed room, on the active door or item if there is one, with the captured evidence. Never approves anything.',
       inputSchema: z.object({
         description: z.string().describe('Short: what is wrong, e.g. "Door closer missing"'),
         type: z.string().default('deficiency').describe('One of the record types listed in the instructions'),
@@ -212,16 +212,16 @@ export function agentTools(t: AgentToolsContext) {
         const prompts = await missingPrompts(ctx, r.id, missingFields);
         return {
           ok: true, status: 'draft', missing: missingFields, ...(prompts[0] ? { ask: prompts[0] } : {}),
-          ...(existingOpen.length ? { note: `This door already has ${existingOpen.length} other open item(s). Mention it.` } : {}),
+          ...(existingOpen.length ? { note: `This ${state.asset?.type ?? 'item'} already has ${existingOpen.length} other open record(s). Mention it.` } : {}),
         };
       }),
     }),
 
     update_record: tool({
-      description: 'Correct or complete the record being worked on: description, fields (hazard type, risk level...), or the door (in the same room). Old values stay in History.',
+      description: 'Correct or complete the record being worked on: description, fields (hazard type, risk level...), or the door or item (in the same room). Old values stay in History.',
       inputSchema: z.object({
         description: z.string().optional(),
-        assetQuery: z.string().optional().describe('The door tag, to set or change the door'),
+        assetQuery: z.string().optional().describe('The tag, to set or change the door or item'),
         fields: z.record(z.string(), z.union([z.string(), z.number()])).optional(),
       }),
       execute: guarded(t, 'update_record', async ({ description, assetQuery, fields }: { description?: string; assetQuery?: string; fields?: Record<string, string | number> }) => {
@@ -235,7 +235,7 @@ export function agentTools(t: AgentToolsContext) {
         if (assetQuery) {
           const { matches } = await findAssets(ctx, { projectId, query: assetQuery, locationId: state.location?.id });
           const here = matches.filter((m) => m.in_location);
-          if (here.length !== 1) return fail(here.length ? 'AMBIGUOUS' : 'NOT_FOUND', 'door not found in this room', 'Which door is it?');
+          if (here.length !== 1) return fail(here.length ? 'AMBIGUOUS' : 'NOT_FOUND', 'not found in this room', 'Which door or item is it?');
           await relinkRecord(ctx, { recordId: state.recordId, assetId: here[0].id });
           state.asset = { id: here[0].id, tag: here[0].tag, type: here[0].type };
         }
@@ -287,7 +287,7 @@ export function agentTools(t: AgentToolsContext) {
     }),
 
     start_checklist: tool({
-      description: 'Start (or continue) a step-by-step checklist: on the active door (for example door commissioning) or in the confirmed room (for example a safety walk). Returns the next step to ask.',
+      description: 'Start (or continue) a step-by-step checklist: on the active door or item (for example door commissioning) or in the confirmed room (for example a safety walk). Returns the next step to ask.',
       inputSchema: z.object({ checklist: z.string().optional().describe('Its name, if the worker said one') }),
       execute: guarded(t, 'start_checklist', async ({ checklist }: { checklist?: string }) => {
         try {
@@ -384,7 +384,7 @@ export function agentTools(t: AgentToolsContext) {
           const here = state.asset ? work.filter((w) => w.asset_tag === state.asset!.tag) : work;
           if (here.length !== 1) {
             return fail(here.length ? 'AMBIGUOUS' : 'NOT_FOUND', `${here.length} open repairs for this worker here`,
-              here.length ? 'Which door is the repair on?' : undefined);
+              here.length ? 'Which door or item is the repair on?' : undefined);
           }
           id = here[0].record_id;
         }
@@ -409,7 +409,7 @@ export function agentTools(t: AgentToolsContext) {
         if (!id) {
           const r = await getMyTasks(ctx, { projectId, locationId: state.location?.id });
           const reqs = r.evidenceRequests as Array<{ record_id: string }>;
-          if (reqs.length !== 1) return fail(reqs.length ? 'AMBIGUOUS' : 'NOT_FOUND', `${reqs.length} photo requests`, reqs.length ? 'Which door is this photo for?' : undefined);
+          if (reqs.length !== 1) return fail(reqs.length ? 'AMBIGUOUS' : 'NOT_FOUND', `${reqs.length} photo requests`, reqs.length ? 'Which door or item is this photo for?' : undefined);
           id = reqs[0].record_id;
         }
         await transitionRecord(ctx, { recordId: id, event: 'evidence_added', evidenceId: photo.evidenceId });

@@ -19,7 +19,7 @@ export default async function WorkflowSetup({ params, searchParams }: { params: 
   const old = data.row.version !== latest;
   return (
     <>
-      <p className="back"><Link href={`/p/${projectId}/setup`}>← Setup</Link></p>
+      <p className="back"><Link href={`/p/${projectId}/setup/rules`}>← Checklists and record types</Link></p>
       <div className="page-head">
         <div>
           <h1>{data.row.definition.title}</h1>
