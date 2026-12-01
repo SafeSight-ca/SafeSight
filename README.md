@@ -9,8 +9,9 @@ site issues, and follow checklists hands-free. The first workflow is reporting a
 ```
 apps/web/            backend API (done) + dashboard (phase 3), Next.js on Vercel
 apps/ios/            iOS app that drives the Meta glasses                  not created yet
-packages/tools/      contracts for the 11 agent tools (TypeScript)
-config/workflows/    task rules: statuses, transitions, roles, prompts (JSON)
+packages/tools/      contracts for the agent tools (TypeScript)
+config/workflows/    record types: statuses, transitions, roles, fields (JSON)
+config/checklists/   step-by-step checklists, for example door commissioning (JSON)
 supabase/            database migration + demo seed data
 seed/                script that creates the demo users
 scripts/             workflow validator, workflow-to-SQL loader, database tests
@@ -42,5 +43,11 @@ and a hardware schedule (Rev C current, Rev B superseded).
 Edit or add a file in `config/workflows/`, run `npm run validate:workflows`, then reload it.
 A published version is never overwritten (records pin the version they followed): raise
 `"version"` in the file for any change that should apply to new records.
+
+## Changing a checklist
+
+Edit or add a file in `config/checklists/`, run `npm run validate:checklists`, then
+`npm run db:setup` to load it. As with workflows, raise `"version"` for a change; runs
+already started keep the version they began with.
 
 See `docs/ARCHITECTURE.md` and `docs/ROADMAP.md`.

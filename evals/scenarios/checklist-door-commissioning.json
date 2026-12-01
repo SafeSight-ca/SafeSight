@@ -1,0 +1,48 @@
+{
+  "name": "checklist-door-commissioning",
+  "description": "A step-by-step checklist by voice on D214A: the agent asks one step at a time, a slow closer fails by its reading and becomes a deficiency draft, and the photo goes on that draft.",
+  "turns": [
+    {
+      "user": "Worker A",
+      "says": "",
+      "qr": "SS-LOC-L2-214",
+      "expect_state": { "location": "Room 214" }
+    },
+    {
+      "user": "Worker A",
+      "says": "Start the door commissioning checklist on D214A.",
+      "expect_tools": ["start_checklist"],
+      "expect_reply_matches": ["closer"],
+      "expect_state": { "asset": "D214A", "checklist_progress": "0", "checklist_status": "in_progress", "records": "0" }
+    },
+    {
+      "user": "Worker A",
+      "says": "Yes, it's installed and tight.",
+      "expect_tools": ["answer_checklist_step"],
+      "expect_reply_matches": ["(second|closing|close)"],
+      "expect_state": { "checklist_progress": "1", "records": "0" }
+    },
+    {
+      "user": "Worker A",
+      "says": "About three seconds.",
+      "expect_tools": ["answer_checklist_step"],
+      "expect_no_tools": ["draft_record"],
+      "expect_reply_matches": ["photo"],
+      "expect_state": { "checklist_progress": "2", "records": "1", "record_type": "deficiency", "record_asset": "D214A", "record_has_photo": "no" }
+    },
+    {
+      "user": "Worker A",
+      "says": "Here's the photo.",
+      "attachments": ["photo"],
+      "expect_no_tools": ["draft_record"],
+      "expect_reply_matches": ["latch"],
+      "expect_state": { "records": "1", "record_has_photo": "yes", "checklist_progress": "2" }
+    },
+    {
+      "user": "Worker A",
+      "says": "Latch is good.",
+      "expect_tools": ["answer_checklist_step"],
+      "expect_state": { "checklist_progress": "3", "records": "1" }
+    }
+  ]
+}

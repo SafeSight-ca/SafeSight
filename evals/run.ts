@@ -49,7 +49,7 @@ interface Turn {
   expect_reply_not_contains?: string[];
   /** Regular expressions (case-insensitive); each must match the reply. */
   expect_reply_matches?: string[];
-  expect_state?: Partial<Record<'location' | 'pending_confirmation' | 'asset' | 'location_source' | 'record_status' | 'origin' | 'record_asset' | 'record_has_photo' | 'records', string | null>>;
+  expect_state?: Partial<Record<'location' | 'pending_confirmation' | 'asset' | 'location_source' | 'record_status' | 'origin' | 'record_asset' | 'record_has_photo' | 'records' | 'record_type' | 'checklist_progress' | 'checklist_status', string | null>>;
 }
 interface Scenario { name: string; description: string; turns: Turn[] }
 
@@ -65,8 +65,8 @@ console.log(`Model: ${model}. ${scenarios.length} scenario(s) x ${repeat}.\n`);
 const low = (s: string) => s.toLowerCase();
 
 async function lastRecord(db: Db) {
-  const [r] = await db.query<{ id: string; work_status: string; origin: string; location_source: string; asset_id: string | null }>(
-    'select id, work_status, origin, location_source::text, asset_id from records order by received_at desc, id desc limit 1');
+  const [r] = await db.query<{ id: string; type: string; work_status: string; origin: string; location_source: string; asset_id: string | null }>(
+    'select id, type, work_status, origin, location_source::text, asset_id from records order by received_at desc, id desc limit 1');
   return r;
 }
 
@@ -143,10 +143,14 @@ for (const sc of scenarios) {
         `select count(*)::int as n from record_evidence re join evidence e on e.id = re.evidence_id
           where re.record_id = $1 and re.unlinked_at is null and e.kind = 'photo'`, [rec.id]) : [{ n: 0 }];
       const [{ n: records }] = await db.query<{ n: number }>('select count(*)::int as n from records');
+      const [run] = await db.query<{ status: string; done: number }>(
+        `select r.status, (select count(distinct step_id)::int from checklist_answers a where a.run_id = r.id) as done
+           from checklist_runs r order by r.started_at desc limit 1`);
       const have: Record<string, string | null> = {
         location: st.location?.name ?? null, pending_confirmation: st.pendingLocation?.name ?? null, asset: st.asset?.tag ?? null,
         location_source: rec?.location_source ?? null, record_status: rec?.work_status ?? null, origin: rec?.origin ?? null, record_asset: tagOf(rec?.asset_id),
-        record_has_photo: rec ? (photos.n > 0 ? 'yes' : 'no') : null, records: String(records),
+        record_has_photo: rec ? (photos.n > 0 ? 'yes' : 'no') : null, records: String(records), record_type: rec?.type ?? null,
+        checklist_progress: run ? String(run.done) : null, checklist_status: run?.status ?? null,
       };
       for (const [k, v] of Object.entries(want)) if (have[k] !== v) failures.push(`${k} is ${have[k]}, expected ${v}`);
       results.push({ scenario: sc.name, run, turn: i + 1, user: t.user, says: t.says, reply, tools: called, ms, failures, toolLog: out.toolCalls });

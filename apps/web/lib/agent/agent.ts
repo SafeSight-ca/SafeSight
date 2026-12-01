@@ -5,7 +5,9 @@ import { actorOf, roleIn, type Ctx } from '../context';
 import { invalid } from '../errors';
 import { findLocations } from '../services/places';
 import { loadSession, saveSession, type AgentState } from './session';
-import { situation } from './prompt';
+import { situation, type RecordType, type Situation } from './prompt';
+import { getRun } from '../services/checklists';
+import type { WorkflowDefinition } from '../workflow';
 import { agentTools, type ToolCallLog } from './tools';
 
 /** Haiku: fast enough for voice (about 2 s a turn) and 20x cheaper than Sonnet. Switch with AGENT_MODEL (an AI Gateway id). */
@@ -50,7 +52,14 @@ export async function runAgentTurn(userCtx: Ctx, input: AgentTurnInput): Promise
     const role = await roleIn(tx, input.projectId, ctx.userId);
     const p = await one<{ user_name: string | null; project_name: string }>(tx,
       'select (select name from profiles where id = $2) as user_name, name as project_name from projects where id = $1', [input.projectId, ctx.userId]);
-    return { role, userName: p?.user_name ?? 'the worker', projectName: p?.project_name ?? '' };
+    // The record types of this project, from the workflow files (latest version of each).
+    const defs = await tx.query<{ definition: WorkflowDefinition }>(
+      `select distinct on (workflow_type) definition from workflow_definitions where project_id = $1 order by workflow_type, version desc`, [input.projectId]);
+    const recordTypes: RecordType[] = defs.map(({ definition: d }) => ({
+      type: d.workflow, title: d.title, description: d.description, required: d.required_fields,
+      fields: Object.fromEntries(Object.entries(d.fields ?? {}).map(([k, f]) => [k, { label: f.label, type: f.type, options: f.options }])),
+    }));
+    return { role, userName: p?.user_name ?? 'the worker', projectName: p?.project_name ?? '', recordTypes };
   });
 
   const session = await loadSession(ctx, input.projectId, { fresh: input.newSession });
@@ -69,11 +78,19 @@ export async function runAgentTurn(userCtx: Ctx, input: AgentTurnInput): Promise
     }
   }
 
+  // The checklist in progress, so the model asks the right next step.
+  let checklist: Situation['checklist'];
+  if (state.checklistRunId) {
+    const run = await getRun(ctx, { runId: state.checklistRunId }).catch(() => null);
+    if (run) checklist = { title: run.title, assetTag: run.assetTag, status: run.status, done: run.progress.done, total: run.progress.total, next: run.next ? { n: run.next.n, ask: run.next.ask } : null };
+    else delete state.checklistRunId;
+  }
+
   const log: ToolCallLog[] = [];
   const agent = new ToolLoopAgent({
     model: agentModel(),
-    instructions: situation({ userName: who.userName, role: who.role, projectName: who.projectName, state, attachments, scannedNow, now: new Date() }),
-    tools: agentTools({ ctx, projectId: input.projectId, state, attachments, text, log }),
+    instructions: situation({ recordTypes: who.recordTypes, userName: who.userName, role: who.role, projectName: who.projectName, state, attachments, scannedNow, checklist, now: new Date() }),
+    tools: agentTools({ ctx, projectId: input.projectId, state, attachments, text, log, recordTypes: who.recordTypes.map((r) => r.type) }),
     stopWhen: isStepCount(8),
   });
 

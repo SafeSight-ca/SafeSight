@@ -358,3 +358,48 @@ test('an answer saved as a note (as Haiku did) still updates the incomplete draf
   assert.equal(next.toolCalls[1].ok, true);
   assert.notEqual(next.state.recordId, id);
 });
+
+test('checklist by voice: start on the active door, step by step; a failed step makes a draft and asks for its photo', async () => {
+  const db = await createTestDb();
+  const A = IDS.workerA;
+  await turn(db, A, '', [{ say: 'Room 214.' }], { qrCode: 'SS-LOC-L2-214' });
+  // No door yet: the checklist asks which door.
+  let r = await turn(db, A, 'Start the door checklist.', [{ call: [['start_checklist', {}]] }, { say: 'Which door is this checklist for?' }]);
+  assert.equal(r.toolCalls[0].code, 'MISSING_FIELDS');
+  await turn(db, A, 'D214A', [{ call: [['find_asset', { query: 'D214A' }]] }, { say: 'D214A.' }]);
+  r = await turn(db, A, 'Start the door checklist.', [{ call: [['start_checklist', {}]] }, { say: 'Step 1 of 6: Is the closer installed and secure?' }]);
+  const started = toolOut(r.seen, 1) as { title: string; next: { step: number; of: number; ask: string } };
+  assert.equal(started.title, 'Door commissioning');
+  assert.deepEqual(started.next, { step: 1, of: 6, ask: 'Is the closer installed and secure?' });
+  assert.ok(r.state.checklistRunId);
+
+  // The next turn's instructions carry the step to ask.
+  r = await turn(db, A, 'Pass.', [{ call: [['answer_checklist_step', { result: 'pass' }]] }, { say: 'Step 2: how many seconds?' }]);
+  assert.match(r.seen[0].system, /Checklist in progress: Door commissioning on D214A, 0 of 6 done\. Next step 1: "Is the closer installed and secure\?"/);
+  assert.equal((toolOut(r.seen, 1) as { next: { step: number } }).next.step, 2);
+
+  r = await turn(db, A, 'About three seconds.', [{ call: [['answer_checklist_step', { reading: 3 }]] }, { say: 'That fails. Take a photo of it.' }]);
+  const out = toolOut(r.seen, 1) as { saved: { result: string }; createdDraft: string; askFirst: string };
+  assert.equal(out.saved.result, 'fail');
+  assert.equal(out.askFirst, 'Take a photo of it.');
+  const draftId = r.state.recordId!;
+  assert.ok(draftId);
+
+  // The photo for the failure goes on that same draft (no second record).
+  const ph = await photo(db);
+  r = await turn(db, A, 'Here.', [{ call: [['capture_evidence', {}], ['update_record', {}]] }, { say: 'Added. Step 3: does the latch catch every time?' }], { attachments: [{ evidenceId: ph, kind: 'photo' }] });
+  assert.deepEqual(r.toolCalls.map((c) => c.ok), [true, true]);
+  const rec = await getRecord(as(db, A), { recordId: draftId });
+  assert.ok((rec.evidence as Array<{ id: string }>).some((e) => e.id === ph));
+  const [{ n }] = await db.query<{ n: number }>('select count(*)::int as n from records');
+  assert.equal(n, 1);
+
+  // A failure answered together with its photo: the photo goes to that step's draft, not to a later one.
+  const ph2 = await photo(db);
+  r = await turn(db, A, 'Fail, the strike plate is off.', [
+    { call: [['capture_evidence', {}], ['answer_checklist_step', { result: 'fail', note: 'Strike plate is off' }]] }, { say: 'Saved as a deficiency. Step 4.' },
+  ], { attachments: [{ evidenceId: ph2, kind: 'photo' }] });
+  assert.deepEqual(r.state.evidenceIds ?? [], []);
+  const latch = await getRecord(as(db, A), { recordId: r.state.recordId! });
+  assert.deepEqual((latch.evidence as Array<{ id: string }>).map((e) => e.id), [ph2]);
+});

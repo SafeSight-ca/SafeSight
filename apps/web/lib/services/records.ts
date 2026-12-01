@@ -3,7 +3,7 @@ import { one, withActor } from '../db';
 import { actorOf, assertCanView, loadRecord, partiesOf, roleIn, type Ctx, type RecordRow } from '../context';
 import { AppError, invalid, notAllowed, notFound } from '../errors';
 import {
-  availableEvents, checkTransition, initialStatus, isReviewer, missingFields, phaseOf,
+  availableEvents, checkTransition, initialStatus, isReviewer, missingFields, phaseOf, validateFields, fieldValueLabel, fieldOrder,
   type Transition, type WorkflowDefinition,
 } from '../workflow';
 import { assertLocationInProject, assetInProject, locationPaths } from './places';
@@ -74,6 +74,7 @@ export async function createDraft(ctx: Ctx, input: CreateDraftInput) {
       [input.projectId, input.type],
     );
     if (!wf) throw notFound(`workflow "${input.type}"`);
+    const fields = validateFields(wf.definition, input.fields);
 
     await assertLocationInProject(tx, input.projectId, input.locationId);
     if (input.assetId) {
@@ -90,7 +91,7 @@ export async function createDraft(ctx: Ctx, input: CreateDraftInput) {
        values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::text::jsonb, $13, coalesce($14::timestamptz, now()))
        returning id`,
       [input.clientId, input.projectId, input.type, wf.id, input.locationId, input.assetId ?? null, initialStatus(wf.definition),
-       input.origin, input.locationSource, input.title ?? null, input.description ?? null, JSON.stringify(input.fields ?? {}),
+       input.origin, input.locationSource, input.title ?? null, input.description ?? null, JSON.stringify(fields),
        ctx.userId, input.capturedAt ?? null],
     );
 
@@ -138,7 +139,7 @@ export async function updateRecord(
       [rec.id,
        input.title !== undefined ? input.title : rec.title,
        input.description !== undefined ? input.description : rec.description,
-       JSON.stringify({ ...rec.fields, ...(input.fields ?? {}) }),
+       JSON.stringify({ ...rec.fields, ...validateFields(rec.definition, input.fields) }),
        origin],
     );
     return { record: updated, missingFields: missingFields(rec.definition, updated, await linkedKinds(tx, rec.id)) };
@@ -336,6 +337,8 @@ export async function getRecord(ctx: Ctx, input: { recordId: string }) {
     return {
       record: strip(rec),
       statusLabel: rec.definition.statuses[rec.work_status]?.label ?? rec.work_status,
+      typeLabel: rec.definition.title,
+      fieldList: fieldOrder(rec.definition).map((k) => ({ key: k, label: rec.definition.fields![k].label, value: fieldValueLabel(rec.definition, k, (rec.fields ?? {})[k]) })),
       phase: phaseOf(rec.definition, rec.work_status),
       statusLabels: Object.fromEntries(Object.entries(rec.definition.statuses).map(([k, v]) => [k, v.label ?? k])),
       locationPath: paths.get(rec.location_id),
@@ -401,6 +404,7 @@ export async function listRecords(
         return {
           ...r,
           statusLabel: def.statuses[r.work_status]?.label ?? r.work_status,
+          typeLabel: def.title,
           phase: phaseOf(def, r.work_status),
           photoUrl: photoUrls.get(r.id) ?? null,
           locationPath: paths.get(r.location_id),

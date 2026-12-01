@@ -9,6 +9,7 @@ import { createEvidence, linkEvidence } from '../services/evidence';
 import { searchDocuments } from '../services/documents';
 import { createDraft, findOpenItems, getRecord, relinkRecord, submitForReview, transitionRecord, updateRecord } from '../services/records';
 import { getMyTasks } from '../services/tasks';
+import { answerStep, startChecklist, type RunView } from '../services/checklists';
 import type { AgentState } from './session';
 
 export interface ToolCallLog { tool: string; input: unknown; ok: boolean; code?: string; detail?: string; ask?: string }
@@ -23,6 +24,8 @@ export interface AgentToolsContext {
   /** The words of this turn (typed, or the voice note's transcript). */
   text: string;
   log: ToolCallLog[];
+  /** The project's record types (workflow names). */
+  recordTypes?: string[];
 }
 
 /** Per-turn working memory of the tools (not saved). */
@@ -170,10 +173,12 @@ export function agentTools(t: AgentToolsContext) {
       description: 'Create a DRAFT record in the confirmed room, on the active door, with the captured evidence. Never approves anything.',
       inputSchema: z.object({
         description: z.string().describe('Short: what is wrong, e.g. "Door closer missing"'),
-        type: z.string().default('deficiency'),
+        type: z.string().default('deficiency').describe('One of the record types listed in the instructions'),
         origin: z.enum(['crew_identified', 'ai_suggested_pending']),
+        fields: z.record(z.string(), z.union([z.string(), z.number()])).optional().describe('Values for the type\'s fields, only what the worker said'),
       }),
-      execute: guarded(t, 'draft_record', async ({ description, type, origin }: { description: string; type: string; origin: 'crew_identified' | 'ai_suggested_pending' }) => {
+      execute: guarded(t, 'draft_record', async ({ description, type, origin, fields }: { description: string; type: string; origin: 'crew_identified' | 'ai_suggested_pending'; fields?: Record<string, string | number> }) => {
+        if (t.recordTypes && !t.recordTypes.includes(type)) return fail('INVALID', `unknown record type "${type}"; use one of: ${t.recordTypes.join(', ')}`);
         const sc = scratchOf(t);
         // An answer about the draft already open in this conversation is a correction, not a new record.
         if (state.recordId) {
@@ -195,7 +200,7 @@ export function agentTools(t: AgentToolsContext) {
         }
         const { record, missingFields, existingOpen } = await createDraft(ctx, {
           clientId: evidenceIds.length ? stableId('record', ctx.userId, ...[...evidenceIds].sort()) : randomUUID(),
-          projectId, type, origin, description,
+          projectId, type, origin, description, fields,
           locationId: state.location.id, assetId: state.asset?.id,
           locationSource: state.location.source, evidenceIds,
         });
@@ -211,9 +216,13 @@ export function agentTools(t: AgentToolsContext) {
     }),
 
     update_record: tool({
-      description: 'Correct the record being worked on: its description, or the door (in the same room). Old values stay in History.',
-      inputSchema: z.object({ description: z.string().optional(), assetQuery: z.string().optional().describe('The door tag, to set or change the door') }),
-      execute: guarded(t, 'update_record', async ({ description, assetQuery }: { description?: string; assetQuery?: string }) => {
+      description: 'Correct or complete the record being worked on: description, fields (hazard type, risk level...), or the door (in the same room). Old values stay in History.',
+      inputSchema: z.object({
+        description: z.string().optional(),
+        assetQuery: z.string().optional().describe('The door tag, to set or change the door'),
+        fields: z.record(z.string(), z.union([z.string(), z.number()])).optional(),
+      }),
+      execute: guarded(t, 'update_record', async ({ description, assetQuery, fields }: { description?: string; assetQuery?: string; fields?: Record<string, string | number> }) => {
         if (!state.recordId) return fail('NOT_FOUND', 'no record in this conversation');
         // What the worker captured while answering (a note, a photo) goes on this record too.
         for (const evidenceId of state.evidenceIds ?? []) {
@@ -227,9 +236,7 @@ export function agentTools(t: AgentToolsContext) {
           await relinkRecord(ctx, { recordId: state.recordId, assetId: here[0].id });
           state.asset = { id: here[0].id, tag: here[0].tag, type: here[0].type };
         }
-        const upd = description !== undefined || !assetQuery
-          ? await updateRecord(ctx, { recordId: state.recordId, description })
-          : await updateRecord(ctx, { recordId: state.recordId });
+        const upd = await updateRecord(ctx, { recordId: state.recordId, description, fields });
         const prompts = await missingPrompts(ctx, state.recordId, upd.missingFields);
         return { ok: true, missing: upd.missingFields, ...(prompts[0] ? { ask: prompts[0] } : {}) };
       }),
@@ -276,6 +283,53 @@ export function agentTools(t: AgentToolsContext) {
       }),
     }),
 
+    start_checklist: tool({
+      description: 'Start (or continue) a step-by-step checklist on the active door, for example door commissioning. Returns the next step to ask.',
+      inputSchema: z.object({ checklist: z.string().optional().describe('Its name, if the worker said one') }),
+      execute: guarded(t, 'start_checklist', async ({ checklist }: { checklist?: string }) => {
+        if (!state.asset) return fail('MISSING_FIELDS', 'a checklist is done on one door', 'Which door is this checklist for?');
+        try {
+          const { run, resumed } = await startChecklist(ctx, { projectId, assetId: state.asset.id, checklist });
+          state.checklistRunId = run.id;
+          return { ok: true, title: run.title, resumed, ...nextOf(run) };
+        } catch (e) {
+          if (e instanceof AppError && e.code === 'INVALID') return fail('INVALID', e.message, e.message.startsWith('which') ? e.message[0].toUpperCase() + e.message.slice(1) : undefined);
+          throw e;
+        }
+      }),
+    }),
+
+    answer_checklist_step: tool({
+      description: "Record the worker's answer to the current checklist step: pass, fail, na (not applicable), a reading (number), and this turn's photo. Returns the next step.",
+      inputSchema: z.object({
+        result: z.enum(['pass', 'fail', 'na']).optional(),
+        reading: z.number().optional().describe('For steps that ask for a number'),
+        note: z.string().optional().describe('What the worker said about a failure'),
+      }),
+      execute: guarded(t, 'answer_checklist_step', async ({ result, reading, note }: { result?: 'pass' | 'fail' | 'na'; reading?: number; note?: string }) => {
+        if (!state.checklistRunId) return fail('NOT_FOUND', 'no checklist in progress', 'Which checklist should we start?');
+        const photo = t.attachments.find((a) => a.kind === 'photo');
+        // What this turn captured belongs to this answer, not to a later new draft.
+        const sc = scratchOf(t);
+        const thisTurn = new Set([...(sc.captured ?? []), ...t.attachments.map((a) => a.evidenceId)]);
+        sc.captured = [...thisTurn];
+        state.evidenceIds = (state.evidenceIds ?? []).filter((id) => !thisTurn.has(id));
+        try {
+          const out = await answerStep(ctx, { runId: state.checklistRunId, result, value: reading, note, evidenceId: photo?.evidenceId });
+          if (out.createdRecordId) state.recordId = out.createdRecordId;
+          const prompts = out.createdRecordId ? await missingPrompts(ctx, out.createdRecordId, out.missing) : [];
+          return {
+            ok: true, saved: { step: out.step.n, result: out.step.result, ...(out.step.value != null ? { reading: out.step.value } : {}) },
+            ...(out.createdRecordId ? { createdDraft: 'deficiency draft made from the failed step', ...(prompts[0] ? { askFirst: prompts[0] } : {}) } : {}),
+            ...nextOf(out.run),
+          };
+        } catch (e) {
+          if (e instanceof AppError && e.code === 'INVALID') return fail('INVALID', e.message, (e.details as { ask?: string } | undefined)?.ask);
+          throw e;
+        }
+      }),
+    }),
+
     send_requested_photo: tool({
       description: "Send this turn's photo to answer a photo request the worker got (from get_my_tasks).",
       inputSchema: z.object({ recordId: z.string().optional().describe('From get_my_tasks photoRequests; leave out if there is only one') }),
@@ -295,6 +349,13 @@ export function agentTools(t: AgentToolsContext) {
       }),
     }),
   };
+}
+
+/** What the model needs to go on with a checklist. */
+function nextOf(run: RunView) {
+  return run.next
+    ? { progress: `${run.progress.done} of ${run.progress.total} done`, next: { step: run.next.n, of: run.progress.total, ask: run.next.ask } }
+    : { progress: 'complete', summary: `${run.title} complete: ${run.steps.filter((s) => s.result === 'pass').length} passed, ${run.fails} failed, ${run.steps.filter((s) => s.result === 'na').length} not applicable.` };
 }
 
 /** Collects this turn's photo and voice note (saved by the phone), or saves typed words as a note. Once per turn. */

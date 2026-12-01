@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { Fragment } from 'react';
 import { notFound } from 'next/navigation';
 import { requireSession } from '@/lib/session';
 import { AppError } from '@/lib/errors';
@@ -52,7 +53,7 @@ export default async function RecordPage({ params }: { params: Promise<{ id: str
       <div className="page-head">
         <div>
           <h1>{data.asset?.tag && <span className="pill tag" style={{ marginRight: 10, fontSize: 16, verticalAlign: 'middle' }}>{data.asset.tag}</span>}{r.description || 'No description yet'}</h1>
-          <p className="sub">{data.locationPath} · {r.type} · captured <Time value={r.captured_at} /> by {name(r.created_by)}</p>
+          <p className="sub">{data.locationPath} · {data.typeLabel} · captured <Time value={r.captured_at} /> by {name(r.created_by)}</p>
         </div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
           {r.origin === 'ai_suggested_pending' && <span className="pill ai">AI suggestion</span>}
@@ -128,7 +129,9 @@ export default async function RecordPage({ params }: { params: Promise<{ id: str
             <dl className="facts">
               <dt>Status</dt><dd>{data.statusLabel}</dd>
               <dt>Location</dt><dd>{data.locationPath}{r.location_source && <div className="hint">{SOURCE_LABEL[r.location_source] ?? r.location_source}</div>}</dd>
+              <dt>Type</dt><dd>{data.typeLabel}</dd>
               <dt>Asset</dt><dd>{data.asset ? `${data.asset.tag} · ${data.asset.type}` : '—'}</dd>
+              {data.fieldList.map((f) => <Fragment key={f.key}><dt>{f.label}</dt><dd>{f.value || <span className="hint">Not given yet</span>}</dd></Fragment>)}
               <dt>Origin</dt><dd>{ORIGIN_LABEL[r.origin] ?? r.origin}</dd>
               <dt>Captured</dt><dd><Time value={r.captured_at} /></dd>
               <dt>Received</dt><dd><Time value={r.received_at} /></dd>

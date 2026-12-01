@@ -53,6 +53,16 @@ for (const file of readdirSync(dir).filter((f) => f.endsWith('.json') && !f.ends
   for (const n of names) {
     if (statuses[n].phase !== 'terminal' && !(wf.transitions ?? []).some((t) => t.from.includes(n))) err(`status "${n}" has no way out and is not terminal`);
   }
+  // Record fields: choices need options; required custom fields must be defined.
+  const BUILT_IN = new Set(['location', 'asset', 'description', 'title', 'photo', 'voice_note']);
+  for (const [name, f] of Object.entries(wf.fields ?? {})) {
+    if (BUILT_IN.has(name)) err(`field "${name}" is built in; do not define it under "fields"`);
+    if (f.type === 'choice' && !(f.options?.length >= 2)) err(`field "${name}" is a choice but has fewer than 2 options`);
+    if (f.type !== 'choice' && f.options) err(`field "${name}" has options but is not a choice`);
+  }
+  for (const f of wf.required_fields ?? []) {
+    if (!BUILT_IN.has(f) && !(wf.fields ?? {})[f]) err(`required field "${f}" is not defined under "fields"`);
+  }
   // Prompts must exist for every required field.
   for (const f of wf.required_fields ?? []) {
     if (wf.missing_field_prompts && !wf.missing_field_prompts[f]) err(`no missing_field_prompts entry for required field "${f}"`);

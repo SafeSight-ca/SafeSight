@@ -8,6 +8,7 @@ export function StatusPill({ label, phase }: { label: string; phase?: string }) 
 export interface RecordRow {
   id: string; asset_tag: string | null; description: string | null; statusLabel: string; phase: string;
   locationPath?: string; photoUrl: string | null; captured_at: string; origin: string; delayedSeconds: number;
+  type?: string; typeLabel?: string;
 }
 
 /** Nothing to show: the S mark and one calm line (brand voice: short, clear, practical). */
@@ -29,6 +30,7 @@ export function RecordCard({ r, attention }: { r: RecordRow; attention?: boolean
       <div>
         <div className="row-title">
           {r.asset_tag && <span className="pill tag" style={{ marginRight: 8 }}>{r.asset_tag}</span>}
+          {r.type && r.type !== 'deficiency' && <span className="pill kind" style={{ marginRight: 8 }}>{r.typeLabel}</span>}
           {r.description || <em>No description yet</em>}
         </div>
         <div className="row-meta">

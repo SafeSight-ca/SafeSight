@@ -12,7 +12,7 @@
     "validate:workflows": "node scripts/validate-workflows.mjs",
     "test:db": "node scripts/test-db.mjs",
     "typecheck": "npm run typecheck --workspaces --if-present",
-    "check": "npm run validate:workflows && npm run test:db && npm run typecheck && npm run test:api",
+    "check": "npm run validate:workflows && npm run validate:checklists && npm run test:db && npm run typecheck && npm run test:api",
     "test:api": "npm test --workspace @safesight/web",
     "db:setup": "node --env-file=.env scripts/setup-db.mjs",
     "db:users": "node --env-file=.env seed/create-demo-users.mjs",
@@ -21,7 +21,8 @@
     "smoke:voice": "node --env-file=.env scripts/smoke-voice.mjs",
     "dev:lan": "npm run dev --workspace @safesight/web -- --hostname 0.0.0.0",
     "evals": "npm run evals --workspace @safesight/web --",
-    "smoke:agent": "node --env-file=.env scripts/smoke-agent.mjs"
+    "smoke:agent": "node --env-file=.env scripts/smoke-agent.mjs",
+    "validate:checklists": "node scripts/validate-checklists.mjs"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.3.0",

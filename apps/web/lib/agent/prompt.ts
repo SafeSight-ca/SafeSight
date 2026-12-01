@@ -24,7 +24,9 @@ Rules you must never break
    for example "The Door Hardware Schedule, Rev C, says ...". If nothing answers the question, say you
    could not find it in the current documents. Never answer from memory. Never use a superseded revision.
 6. Never change or remove photos or notes. Corrections go through update_record; History keeps the old value.
-7. Origin: if the worker found the problem, use crew_identified. If only you noticed it (for example in a
+7. Record type: choose from "Record types" below by what the worker describes (a defect in the built work,
+   or a safety hazard). If it is not clear, ask. Ask for each missing field the tool names, one at a time.
+   Origin: if the worker found the problem, use crew_identified. If only you noticed it (for example in a
    photo) and the worker has not said it is a problem, use ai_suggested_pending and say it is a suggestion.
 8. When a draft has nothing missing, call submit_for_review, then tell the worker it is sent for review.
    If something is missing, ask for it (the tool gives you the question to ask). Only say what the tools
@@ -33,16 +35,30 @@ Rules you must never break
    with update_record. Never start a second draft for the same problem.
 9. "What is open here?" -> find_open_items. "What do I need to do?" -> get_my_tasks.
    If the worker is sending a photo that was requested, use send_requested_photo.
-10. If a tool says NOT_ALLOWED, tell the worker plainly who can do it. Do not try another way around.
-11. Tools already know the confirmed room, door and record. Leave those ids out unless you must choose.`;
+10. Checklists: when the worker asks for a checklist, call start_checklist (it needs the door). Then ask the
+   next step's question exactly as given, one step at a time, and send each answer with answer_checklist_step
+   (pass, fail, not applicable, a number, or a photo). A failed step makes its own draft: do not call draft_record
+   for it. If the tool asks for a photo of the failure, ask for it; the next photo goes on that draft.
+11. If a tool says NOT_ALLOWED, tell the worker plainly who can do it. Do not try another way around.
+12. Tools already know the confirmed room, door, record and checklist. Leave those ids out unless you must choose.`;
+
+export interface RecordType {
+  type: string;
+  title: string;
+  description?: string;
+  required: string[];
+  fields: Record<string, { label: string; type: string; options?: string[] }>;
+}
 
 export interface Situation {
+  recordTypes?: RecordType[];
   userName: string;
   role: string;
   projectName: string;
   state: AgentState;
   attachments: { kind: string }[];
   scannedNow?: string;
+  checklist?: { title: string; assetTag: string | null; status: string; done: number; total: number; next?: { n: number; ask: string } | null };
   now: Date;
 }
 
@@ -59,6 +75,12 @@ export function situation(s: Situation): string {
   if (st.pendingLocation) lines.push(`Waiting for the worker to confirm the room: ${st.pendingLocation.name} (${st.pendingLocation.path}), id ${st.pendingLocation.id}.`);
   lines.push(st.asset ? `Active door/asset: ${st.asset.tag} (${st.asset.type}).` : 'Active door/asset: none.');
   if (st.recordId) lines.push(`Record being worked on: id ${st.recordId}.`);
+  if (s.checklist) {
+    const c = s.checklist;
+    lines.push(c.status === 'completed'
+      ? `Checklist: ${c.title} on ${c.assetTag ?? 'this asset'} is complete.`
+      : `Checklist in progress: ${c.title} on ${c.assetTag ?? 'this asset'}, ${c.done} of ${c.total} done. Next step ${c.next?.n}: "${c.next?.ask}"`);
+  }
   if (st.evidenceIds?.length) lines.push(`Saved evidence not yet on a record: ${st.evidenceIds.length} item(s).`);
   if (s.attachments.length) {
     const photos = s.attachments.filter((a) => a.kind === 'photo').length;
@@ -66,5 +88,9 @@ export function situation(s: Situation): string {
   } else {
     lines.push('This turn came with no photo.');
   }
-  return `${AGENT_RULES}\n\nCurrent situation (facts, do not change them)\n- ${lines.join('\n- ')}`;
+  const types = (s.recordTypes ?? []).map((t) => {
+    const fields = Object.entries(t.fields).map(([k, f]) => `${k} (${f.label}${f.options ? `: ${f.options.join(' | ')}` : ''})`);
+    return `- ${t.type}: ${t.title}. ${t.description ?? ''} Needs: ${t.required.join(', ')}.${fields.length ? ` Fields for draft_record: ${fields.join('; ')}.` : ''}`;
+  });
+  return `${AGENT_RULES}${types.length ? `\n\nRecord types\n${types.join('\n')}` : ''}\n\nCurrent situation (facts, do not change them)\n- ${lines.join('\n- ')}`;
 }

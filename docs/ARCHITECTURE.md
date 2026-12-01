@@ -85,3 +85,27 @@ suggestion, confirm a room the worker was not asked about, or put a record on a 
 These are enforced in the tools and the services, and tested with a scripted model
 (`apps/web/test/agent.test.ts`). How well the real model follows the conversation rules is
 measured by the evals (`npm run evals`).
+
+## More record types and checklists (phase 8)
+
+**Record types.** Each file in `config/workflows/` is a record type. A workflow can describe
+its own fields (`fields`: choice, text or number), for example `safety_observation` with
+`hazard_type` and `risk_level`. The services check the values, the dashboard shows them, and
+the agent learns the types and their fields from the files at the start of each turn. Adding
+the safety observation needed no agent code: only `safety_observation.json`.
+
+**Checklists.** Each file in `config/checklists/` is a step-by-step checklist for one kind of
+asset (`door_commissioning`: six steps). Answer types: pass/fail, pass/fail/not applicable,
+a reading with limits (pass or fail is worked out from the number), and a photo.
+
+- A run is one checklist on one asset. Only one open run per checklist and asset: a second
+  person who starts it continues the same run.
+- Answers are append-only. A correction is a new answer; the latest one counts and the step
+  is marked "corrected".
+- A failed step with `on_fail.create` makes a draft of that record type on the same door,
+  with the step, the reading and the note as its description, and the photo if there is one
+  (capture first: without a photo the draft is still saved and asks for it).
+- The agent has two tools, `start_checklist` and `answer_checklist_step`. Each turn's
+  instructions carry the next step's question, so the model asks one step at a time.
+- The dashboard has a Checklists tab: progress, failures, and each step with its reading,
+  photo, and a link to the deficiency it made.

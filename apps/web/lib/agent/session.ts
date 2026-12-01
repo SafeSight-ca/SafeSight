@@ -14,6 +14,8 @@ export interface AgentState {
   recordId?: string;
   /** Evidence saved by capture_evidence and not yet on a record. */
   evidenceIds?: string[];
+  /** The checklist being worked through. */
+  checklistRunId?: string;
 }
 
 export interface AgentSession {

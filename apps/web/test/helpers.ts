@@ -60,6 +60,7 @@ export async function createTestDb(): Promise<Db> {
   for (const f of readdirSync(dir).filter((f) => f.endsWith('.sql')).sort()) await pg.exec(readFileSync(join(dir, f), 'utf8'));
   await pg.exec(readFileSync(join(root, 'supabase', 'seed.sql'), 'utf8'));
   await pg.exec(execFileSync('node', [join(root, 'scripts', 'workflows-to-sql.mjs')], { encoding: 'utf8' }));
+  await pg.exec(execFileSync('node', [join(root, 'scripts', 'checklists-to-sql.mjs')], { encoding: 'utf8' }));
   for (const [id, name, role] of USERS) {
     await pg.query('insert into auth.users (id) values ($1)', [id]);
     await pg.query('insert into profiles (id, name) values ($1, $2)', [id, name]);

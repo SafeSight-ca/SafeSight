@@ -1,0 +1,44 @@
+{
+  "name": "workflow-safety-observation",
+  "description": "A hazard, not a defect: the agent picks the safety observation type, asks for the risk level, and needs no door.",
+  "turns": [
+    {
+      "user": "Worker A",
+      "says": "",
+      "qr": "SS-LOC-L2-216",
+      "expect_state": {
+        "location": "Room 216"
+      }
+    },
+    {
+      "user": "Worker A",
+      "says": "Capture this. There is an open edge at the stair with no guardrail.",
+      "attachments": [
+        "photo"
+      ],
+      "expect_tools": [
+        "draft_record"
+      ],
+      "expect_reply_matches": [
+        "(low|medium|high|serious|risk)"
+      ],
+      "expect_state": {
+        "record_has_photo": "yes",
+        "records": "1",
+        "record_asset": null,
+        "record_type": "safety_observation"
+      }
+    },
+    {
+      "user": "Worker A",
+      "says": "High.",
+      "expect_tools": [
+        "update_record"
+      ],
+      "expect_state": {
+        "records": "1",
+        "record_status": "draft"
+      }
+    }
+  ]
+}

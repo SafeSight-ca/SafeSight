@@ -1,7 +1,7 @@
 // Sets up (or updates) the Supabase database in one command:
 //   1. runs every supabase/migrations/*.sql not yet applied (tracked in safesight_migrations)
 //   2. loads the demo seed data if the database has no projects yet
-//   3. loads config/workflows/*.json (a published version is never overwritten)
+//   3. loads config/workflows/*.json and config/checklists/*.json (a published version is never overwritten)
 // Run from the repo root:  npm run db:setup     (needs DATABASE_URL in .env)
 import postgres from 'postgres';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -40,6 +40,9 @@ try {
   await sql.unsafe(wf);
   const rows = await sql`select workflow_type, max(version) as v from workflow_definitions group by 1 order by 1`;
   console.log(`  load  workflows: ${rows.map((r) => `${r.workflow_type} v${r.v}`).join(', ')}`);
+  await sql.unsafe(execFileSync('node', [join(root, 'scripts/checklists-to-sql.mjs')], { encoding: 'utf8' }));
+  const cl = await sql`select checklist, max(version) as v from checklist_templates group by 1 order by 1`;
+  console.log(`  load  checklists: ${cl.map((r) => `${r.checklist} v${r.v}`).join(', ')}`);
   console.log('Database ready. Next: npm run db:users');
 } catch (e) {
   console.error(`Setup failed: ${e.message}`);

@@ -220,3 +220,18 @@ button.icon { padding: 9px 11px; display: inline-flex; align-items: center; just
 @media (max-width: 900px) { .bubble { max-width: 90%; } .assistant { height: calc(100vh - 170px); } }
 tr.superseded td { color: var(--faint); }
 tr.superseded td a { color: var(--muted); }
+.pill.kind { background: var(--white); color: var(--ink); border-color: var(--line-strong); font-weight: 600; }
+
+/* Checklists (phase 8) */
+.meter { height: 6px; background: #ececec; border-radius: 3px; overflow: hidden; min-width: 120px; margin-bottom: 4px; }
+.meter > span { display: block; height: 100%; background: var(--yellow); }
+.steps { list-style: none; margin: 0; padding: 0; }
+.steps > li { border-bottom: 1px solid var(--line); padding: 14px 0; }
+.steps > li:last-child { border-bottom: 0; }
+.steps > li.todo { opacity: .55; }
+.steps > li.next .n { background: var(--yellow); color: var(--black); }
+.step-head { display: flex; align-items: center; gap: 12px; }
+.step-head .n { flex: none; width: 28px; height: 28px; border-radius: 50%; background: var(--black); color: var(--white); display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 13px; }
+.step-text { flex: 1; }
+.step-body { margin: 8px 0 0 40px; display: grid; gap: 6px; }
+.step-body .thumb { width: 160px; height: 120px; }

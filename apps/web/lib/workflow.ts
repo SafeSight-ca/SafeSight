@@ -24,10 +24,22 @@ export interface Transition {
   agent_allowed: boolean;
 }
 
+export interface FieldDefinition {
+  label: string;
+  type: 'choice' | 'text' | 'number';
+  options?: string[];
+  option_labels?: Record<string, string>;
+  unit?: string;
+}
+
 export interface WorkflowDefinition {
   workflow: string;
   version: number;
   title: string;
+  /** When to use this record type (the agent reads it to choose). */
+  description?: string;
+  /** Fields beyond location, asset, description and photo. */
+  fields?: Record<string, FieldDefinition>;
   required_fields: string[];
   missing_field_prompts?: Record<string, string>;
   statuses: Record<string, { label: string; phase: Phase }>;
@@ -104,4 +116,50 @@ export function missingFields(
       }
     }
   });
+}
+
+/**
+ * Checks record field values against the workflow's field definitions: choices from
+ * their options, numbers as numbers. A workflow that defines fields accepts only
+ * those; one that defines none keeps free fields as before (API clients rely on it).
+ */
+export function validateFields(def: WorkflowDefinition, fields: Record<string, unknown> | undefined): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [name, raw] of Object.entries(fields ?? {})) {
+    const f = def.fields?.[name];
+    if (!f) {
+      if (def.fields && Object.keys(def.fields).length) throw invalid(`unknown field "${name}" for ${def.title}`);
+      out[name] = raw;
+      continue;
+    }
+    if (raw === null || raw === '') { out[name] = null; continue; }
+    if (f.type === 'choice') {
+      const v = String(raw).trim().toLowerCase().replace(/[\s-]+/g, '_');
+      const match = f.options!.find((o) => o === v) ?? f.options!.find((o) => f.option_labels?.[o]?.toLowerCase() === String(raw).trim().toLowerCase());
+      if (!match) throw invalid(`${f.label} must be one of: ${f.options!.map((o) => f.option_labels?.[o] ?? o).join(', ')}`);
+      out[name] = match;
+    } else if (f.type === 'number') {
+      const n = typeof raw === 'number' ? raw : Number(String(raw).replace(',', '.'));
+      if (!Number.isFinite(n)) throw invalid(`${f.label} must be a number`);
+      out[name] = n;
+    } else {
+      out[name] = String(raw).trim();
+    }
+  }
+  return out;
+}
+
+/** "Hazard type: Fall from height" for display and for the agent. */
+export function fieldValueLabel(def: WorkflowDefinition, name: string, value: unknown): string {
+  const f = def.fields?.[name];
+  if (value === null || value === undefined || value === '') return '';
+  if (f?.type === 'choice') return f.option_labels?.[String(value)] ?? String(value);
+  return `${value}${f?.unit ? ` ${f.unit}` : ''}`;
+}
+
+/** Field names in the order people expect: as listed in required_fields, then the rest (jsonb does not keep key order). */
+export function fieldOrder(def: WorkflowDefinition): string[] {
+  const names = Object.keys(def.fields ?? {});
+  const at = (n: string) => { const i = def.required_fields.indexOf(n); return i < 0 ? 1e6 : i; };
+  return names.sort((a, b) => at(a) - at(b) || a.localeCompare(b));
 }

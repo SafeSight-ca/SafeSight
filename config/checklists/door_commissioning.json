@@ -1,0 +1,16 @@
+{
+  "$schema": "./checklist.schema.json",
+  "checklist": "door_commissioning",
+  "version": 1,
+  "title": "Door commissioning",
+  "description": "Final check of a door and its hardware before handover.",
+  "applies_to": { "asset_type": "door" },
+  "steps": [
+    { "id": "closer_installed", "text": "Closer installed as scheduled and secure", "ask": "Is the closer installed and secure?", "answer": "pass_fail", "photo": "on_fail", "on_fail": { "create": "deficiency" } },
+    { "id": "closing_time", "text": "Closing time from 90 degrees: 5 seconds or more", "ask": "How many seconds does the door take to close from 90 degrees?", "answer": "reading", "unit": "s", "min": 5, "photo": "never", "on_fail": { "create": "deficiency" } },
+    { "id": "latch", "text": "Latch engages every time from the closed position", "ask": "Does the latch catch every time?", "answer": "pass_fail", "photo": "on_fail", "on_fail": { "create": "deficiency" } },
+    { "id": "hinges", "text": "Hinges secure; door swings freely without binding", "ask": "Are the hinges secure, and does the door swing freely?", "answer": "pass_fail", "photo": "on_fail", "on_fail": { "create": "deficiency" } },
+    { "id": "fire_label", "text": "Fire label present and readable (fire-rated doors only)", "ask": "Is there a readable fire label? Say not applicable if the door is not fire-rated.", "answer": "pass_fail_na", "photo": "on_fail", "on_fail": { "create": "deficiency" } },
+    { "id": "final_photo", "text": "Photo of the finished door", "ask": "Take a photo of the whole door and say done.", "answer": "photo", "photo": "always" }
+  ]
+}

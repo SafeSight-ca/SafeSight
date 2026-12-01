@@ -1,0 +1,61 @@
+{
+  "$schema": "./workflow.schema.json",
+  "workflow": "safety_observation",
+  "version": 1,
+  "title": "Safety observation",
+  "description": "An unsafe condition or unsafe act seen on site that could hurt someone (for example an open edge, a blocked exit, a missing guardrail). Not about repairing the built work. May be in a room without any door or asset.",
+  "capture_first": true,
+
+  "required_fields": ["location", "description", "photo", "hazard_type", "risk_level"],
+
+  "missing_field_prompts": {
+    "location": "Where is this?",
+    "description": "What did you see?",
+    "photo": "Take a photo of it.",
+    "hazard_type": "What kind of hazard is it?",
+    "risk_level": "How serious: low, medium or high?"
+  },
+
+  "fields": {
+    "hazard_type": {
+      "label": "Hazard type",
+      "type": "choice",
+      "options": ["fall", "struck_by", "caught_between", "electrical", "slip_trip", "fire", "housekeeping", "ppe", "other"],
+      "option_labels": {
+        "fall": "Fall from height", "struck_by": "Struck-by", "caught_between": "Caught in or between", "electrical": "Electrical",
+        "slip_trip": "Slip or trip", "fire": "Fire", "housekeeping": "Housekeeping", "ppe": "Missing PPE", "other": "Other"
+      }
+    },
+    "risk_level": {
+      "label": "Risk level",
+      "type": "choice",
+      "options": ["low", "medium", "high"],
+      "option_labels": { "low": "Low", "medium": "Medium", "high": "High" }
+    }
+  },
+
+  "statuses": {
+    "draft": { "label": "Draft", "phase": "initial" },
+    "needs_evidence": { "label": "Needs evidence", "phase": "active" },
+    "action_required": { "label": "Action required", "phase": "active" },
+    "ready_for_check": { "label": "Ready for check", "phase": "active" },
+    "closed": { "label": "Closed", "phase": "done" },
+    "no_action": { "label": "No action needed", "phase": "done" },
+    "dismissed": { "label": "Dismissed", "phase": "terminal" }
+  },
+
+  "transitions": [
+    {"event": "request_evidence", "from": ["draft"], "to": "needs_evidence", "roles": ["reviewer"], "requires": ["instruction"], "effects": ["create_evidence_request"], "agent_allowed": false},
+    {"event": "evidence_added", "from": ["needs_evidence"], "to": "draft", "roles": ["worker", "reviewer"], "party": "evidence_request_assignee", "requires": ["evidence"], "effects": ["fulfil_evidence_request"], "agent_allowed": true},
+    {"event": "assign_action", "from": ["draft"], "to": "action_required", "roles": ["reviewer"], "requires": ["owner_id", "due_date"], "effects": ["create_action"], "agent_allowed": false},
+    {"event": "no_action_needed", "from": ["draft"], "to": "no_action", "roles": ["reviewer"], "requires": ["reason"], "effects": ["cancel_evidence_requests"], "agent_allowed": false},
+    {"event": "dismiss", "from": ["draft"], "to": "dismissed", "roles": ["reviewer"], "requires": ["reason"], "effects": ["cancel_evidence_requests"], "agent_allowed": false},
+    {"event": "report_made_safe", "from": ["action_required"], "to": "ready_for_check", "roles": ["assignee", "worker"], "party": "action_owner", "requires": ["evidence:repair"], "effects": ["complete_action"], "agent_allowed": false},
+    {"event": "confirm_safe", "from": ["ready_for_check"], "to": "closed", "roles": ["reviewer"], "requires": ["evidence:original", "evidence:repair"], "agent_allowed": false},
+    {"event": "still_unsafe", "from": ["ready_for_check"], "to": "action_required", "roles": ["reviewer"], "requires": ["reason"], "effects": ["reopen_action"], "agent_allowed": false},
+    {"event": "reopen", "from": ["closed", "no_action"], "to": "action_required", "roles": ["reviewer"], "requires": ["reason", "owner_id", "due_date"], "effects": ["create_action"], "agent_allowed": false}
+  ],
+
+  "review": { "required_role": "reviewer", "on_submit": "queue" },
+  "closeout": { "method": "before_after", "required_evidence": ["original", "repair"] }
+}

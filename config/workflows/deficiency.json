@@ -1,46 +1,228 @@
 {
   "$schema": "./workflow.schema.json",
   "workflow": "deficiency",
-  "version": 1,
+  "version": 2,
   "title": "Deficiency",
+  "description": "Something about the built work is wrong, missing or damaged and must be repaired (for example a missing door closer). Always on one door or asset.",
   "capture_first": true,
-
-  "required_fields": ["location", "asset", "description", "photo"],
-
+  "required_fields": [
+    "location",
+    "asset",
+    "description",
+    "photo"
+  ],
   "missing_field_prompts": {
     "location": "Which room is this?",
     "asset": "Which door is this?",
     "description": "What is wrong?",
     "photo": "Take a photo of it."
   },
-
   "steps": [
-    { "id": "confirm_location", "kind": "context", "required": true },
-    { "id": "select_asset", "kind": "context", "required": true, "may_defer": true },
-    { "id": "capture_photo", "kind": "evidence", "evidence_kind": "photo", "required": true },
-    { "id": "describe", "kind": "field", "field": "description", "required": true, "source": "voice_note", "may_defer": true }
+    {
+      "id": "confirm_location",
+      "kind": "context",
+      "required": true
+    },
+    {
+      "id": "select_asset",
+      "kind": "context",
+      "required": true,
+      "may_defer": true
+    },
+    {
+      "id": "capture_photo",
+      "kind": "evidence",
+      "evidence_kind": "photo",
+      "required": true
+    },
+    {
+      "id": "describe",
+      "kind": "field",
+      "field": "description",
+      "required": true,
+      "source": "voice_note",
+      "may_defer": true
+    }
   ],
-
   "statuses": {
-    "draft": { "label": "Draft", "phase": "initial" },
-    "needs_evidence": { "label": "Needs evidence", "phase": "active" },
-    "open": { "label": "Open", "phase": "active" },
-    "ready_for_verification": { "label": "Ready for verification", "phase": "active" },
-    "closed": { "label": "Closed", "phase": "done" },
-    "dismissed": { "label": "Dismissed", "phase": "terminal" }
+    "draft": {
+      "label": "Draft",
+      "phase": "initial"
+    },
+    "needs_evidence": {
+      "label": "Needs evidence",
+      "phase": "active"
+    },
+    "open": {
+      "label": "Open",
+      "phase": "active"
+    },
+    "ready_for_verification": {
+      "label": "Ready for verification",
+      "phase": "active"
+    },
+    "closed": {
+      "label": "Closed",
+      "phase": "done"
+    },
+    "dismissed": {
+      "label": "Dismissed",
+      "phase": "terminal"
+    }
   },
-
   "transitions": [
-    {"event": "request_evidence", "from": ["draft"], "to": "needs_evidence", "roles": ["reviewer"], "requires": ["instruction"], "effects": ["create_evidence_request"], "agent_allowed": false},
-    {"event": "evidence_added", "from": ["needs_evidence"], "to": "draft", "roles": ["worker", "reviewer"], "party": "evidence_request_assignee", "requires": ["evidence"], "effects": ["fulfil_evidence_request"], "agent_allowed": true},
-    {"event": "dismiss", "from": ["draft"], "to": "dismissed", "roles": ["reviewer"], "requires": ["reason"], "effects": ["cancel_evidence_requests"], "agent_allowed": false},
-    {"event": "approve", "from": ["draft"], "to": "open", "roles": ["reviewer"], "requires": ["owner_id", "due_date"], "effects": ["create_action"], "agent_allowed": false},
-    {"event": "submit_repair", "from": ["open"], "to": "ready_for_verification", "roles": ["assignee", "worker"], "party": "action_owner", "requires": ["evidence:repair"], "effects": ["complete_action"], "agent_allowed": false},
-    {"event": "accept_repair", "from": ["ready_for_verification"], "to": "closed", "roles": ["reviewer"], "requires": ["evidence:original", "evidence:repair"], "effects": ["cancel_evidence_requests"], "agent_allowed": false},
-    {"event": "request_rework", "from": ["ready_for_verification"], "to": "open", "roles": ["reviewer"], "requires": ["reason"], "effects": ["reopen_action"], "agent_allowed": false},
-    {"event": "reopen", "from": ["closed"], "to": "open", "roles": ["reviewer"], "requires": ["reason"], "effects": ["reopen_action"], "agent_allowed": false}
+    {
+      "event": "request_evidence",
+      "from": [
+        "draft"
+      ],
+      "to": "needs_evidence",
+      "roles": [
+        "reviewer"
+      ],
+      "requires": [
+        "instruction"
+      ],
+      "effects": [
+        "create_evidence_request"
+      ],
+      "agent_allowed": false
+    },
+    {
+      "event": "evidence_added",
+      "from": [
+        "needs_evidence"
+      ],
+      "to": "draft",
+      "roles": [
+        "worker",
+        "reviewer"
+      ],
+      "party": "evidence_request_assignee",
+      "requires": [
+        "evidence"
+      ],
+      "effects": [
+        "fulfil_evidence_request"
+      ],
+      "agent_allowed": true
+    },
+    {
+      "event": "dismiss",
+      "from": [
+        "draft"
+      ],
+      "to": "dismissed",
+      "roles": [
+        "reviewer"
+      ],
+      "requires": [
+        "reason"
+      ],
+      "effects": [
+        "cancel_evidence_requests"
+      ],
+      "agent_allowed": false
+    },
+    {
+      "event": "approve",
+      "from": [
+        "draft"
+      ],
+      "to": "open",
+      "roles": [
+        "reviewer"
+      ],
+      "requires": [
+        "owner_id",
+        "due_date"
+      ],
+      "effects": [
+        "create_action"
+      ],
+      "agent_allowed": false
+    },
+    {
+      "event": "submit_repair",
+      "from": [
+        "open"
+      ],
+      "to": "ready_for_verification",
+      "roles": [
+        "assignee",
+        "worker"
+      ],
+      "party": "action_owner",
+      "requires": [
+        "evidence:repair"
+      ],
+      "effects": [
+        "complete_action"
+      ],
+      "agent_allowed": false
+    },
+    {
+      "event": "accept_repair",
+      "from": [
+        "ready_for_verification"
+      ],
+      "to": "closed",
+      "roles": [
+        "reviewer"
+      ],
+      "requires": [
+        "evidence:original",
+        "evidence:repair"
+      ],
+      "effects": [
+        "cancel_evidence_requests"
+      ],
+      "agent_allowed": false
+    },
+    {
+      "event": "request_rework",
+      "from": [
+        "ready_for_verification"
+      ],
+      "to": "open",
+      "roles": [
+        "reviewer"
+      ],
+      "requires": [
+        "reason"
+      ],
+      "effects": [
+        "reopen_action"
+      ],
+      "agent_allowed": false
+    },
+    {
+      "event": "reopen",
+      "from": [
+        "closed"
+      ],
+      "to": "open",
+      "roles": [
+        "reviewer"
+      ],
+      "requires": [
+        "reason"
+      ],
+      "effects": [
+        "reopen_action"
+      ],
+      "agent_allowed": false
+    }
   ],
-
-  "review": { "required_role": "reviewer", "on_submit": "queue" },
-  "closeout": { "method": "before_after", "required_evidence": ["original", "repair"] }
+  "review": {
+    "required_role": "reviewer",
+    "on_submit": "queue"
+  },
+  "closeout": {
+    "method": "before_after",
+    "required_evidence": [
+      "original",
+      "repair"
+    ]
+  }
 }
