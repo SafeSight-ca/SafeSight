@@ -71,8 +71,15 @@ SafeSight/Glasses/  GlassesController: registration, session, camera wake-up, ph
 SafeSight/Audio/    VoiceRecorder (glasses mic over Bluetooth HFP, stops on silence), Speaker (replies)
 SafeSight/API/      AuthService (Supabase sign-in, Keychain), APIClient (uploads, /voice), Models
 SafeSight/Views/    SignInView, FieldView
+SafeSight/Brand/    Brand colours, logo views and button styles
+SafeSight/Assets.xcassets  App icon, logo artwork (SVG), Safety Yellow, launch screen
 project.yml         XcodeGen spec (the .xcodeproj is generated and not committed)
 ```
+
+The look comes from the SafeSight brand pack (`01-Brand/SafeSight_Expanded_Brand_Pack`):
+black and white are the identity, Safety Yellow (#FFC107) is only for the main action and
+key states, and the logo is the pack's artwork (never retyped text). The app icon is the white
+S mark on black; the launch screen is the same mark on black.
 
 Rules from Meta's docs and samples that the code follows:
 - The microphone route (Bluetooth HFP) is set up **before** the glasses camera starts.

@@ -44,5 +44,5 @@ function expiresSoon(jwt: string): boolean {
 }
 
 export const config = {
-  matcher: ['/((?!api/|_next/|favicon.ico).*)'],
+  matcher: ['/((?!api/|_next/|brand/|favicon.ico|icon.png|apple-icon.png|manifest.webmanifest).*)'],
 };

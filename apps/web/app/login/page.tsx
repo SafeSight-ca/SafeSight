@@ -16,19 +16,33 @@ export default async function LoginPage() {
     : [];
   return (
     <div className="login-wrap">
-      <div className="card login">
-        <h1><span className="brand-dot" />SafeSight</h1>
-        <p className="sub" style={{ marginBottom: 16 }}>Sign in to review site issues.</p>
-        <SignInForm />
-        {devUsers.length > 0 && (
-          <form action={devSignIn} className="stack" style={{ marginTop: 20, borderTop: '1px solid var(--line)', paddingTop: 16 }}>
-            <label className="field">Development only: sign in as
-              <select name="userId">{devUsers.map((u) => <option key={u.id} value={u.id}>{u.name} ({u.role})</option>)}</select>
-            </label>
-            <button type="submit" className="secondary">Use this demo user</button>
-          </form>
-        )}
-      </div>
+      <section className="login-brand">
+        {/* Logo artwork from the brand pack; the faint S is the brand's large-mark motif. */}
+        <img className="logo" src="/brand/logo-horizontal-white.svg" alt="SafeSight" />
+        <img className="mark" src="/brand/icon-white.svg" alt="" aria-hidden="true" />
+        <div>
+          <p className="tagline">Safety Through Intelligence</p>
+          <p className="descriptor">Wearable AI for construction safety</p>
+          <p className="support">Less paperwork. Clearer review. Better follow-through.</p>
+        </div>
+        <p className="foot">safesight.ca</p>
+      </section>
+      <section className="login-panel">
+        <div className="login">
+          <h1>Sign in</h1>
+          <p className="sub">Review site issues and track them to closure.</p>
+          <div className="accent-bar" style={{ marginBottom: 22 }} />
+          <SignInForm />
+          {devUsers.length > 0 && (
+            <form action={devSignIn} className="stack dev">
+              <label className="field">Development only: sign in as
+                <select name="userId">{devUsers.map((u) => <option key={u.id} value={u.id}>{u.name} ({u.role})</option>)}</select>
+              </label>
+              <button type="submit" className="secondary">Use this demo user</button>
+            </form>
+          )}
+        </div>
+      </section>
     </div>
   );
 }

@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { projectPage } from '@/lib/page-context';
 import { listRecords } from '@/lib/services/records';
-import { RecordCard } from '@/components/Bits';
+import { Empty, RecordCard } from '@/components/Bits';
 
 export const dynamic = 'force-dynamic';
 
@@ -41,13 +41,15 @@ export default async function ReviewQueue({ params, searchParams }: {
 
       {isReviewer && view !== 'closed' && (
         <section className="section">
-          <h3>Needs your decision ({decide.length})</h3>
-          {decide.length ? <div className="list">{decide.map((r) => <RecordCard key={r.id} r={r} />)}</div> : <div className="empty">Nothing waiting for you. Nice.</div>}
+          <h3 className={decide.length ? 'attention' : undefined}>Needs your decision ({decide.length})</h3>
+          {decide.length
+            ? <div className="list">{decide.map((r) => <RecordCard key={r.id} r={r} attention />)}</div>
+            : <Empty title="Nothing waiting for your review">New items from the field appear here.</Empty>}
         </section>
       )}
       <section className="section">
         <h3>{isReviewer && view !== 'closed' ? `Waiting on the field (${rest.length})` : `Records (${rest.length})`}</h3>
-        {rest.length ? <div className="list">{rest.map((r) => <RecordCard key={r.id} r={r} />)}</div> : <div className="empty">No records here.</div>}
+        {rest.length ? <div className="list">{rest.map((r) => <RecordCard key={r.id} r={r} />)}</div> : <Empty title="No records here" />}
       </section>
     </>
   );

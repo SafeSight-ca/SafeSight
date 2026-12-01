@@ -9,11 +9,14 @@ export function Shell({ projectId, projectName, userName, role, children }: {
   return (
     <>
       <header className="topbar">
-        <Link href={`/p/${projectId}/review`} className="brand"><span className="brand-dot" />SafeSight</Link>
+        <Link href={`/p/${projectId}/review`} className="brand" aria-label="SafeSight home">
+          {/* The wordmark is artwork: never retype it (brand guide). */}
+          <img src="/brand/logo-horizontal-white.svg" alt="SafeSight" />
+        </Link>
         <NavLinks projectId={projectId} />
         <div className="who">
-          <span>{projectName}</span>
-          <span>{userName}{role ? ` · ${role}` : ''}</span>
+          <span className="project">{projectName}</span>
+          <span><span className="name">{userName}</span>{role ? <span className="role"> · {role}</span> : null}</span>
           <form action={signOut}><button type="submit">Sign out</button></form>
         </div>
       </header>

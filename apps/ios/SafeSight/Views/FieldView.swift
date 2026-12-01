@@ -18,6 +18,9 @@ struct FieldView: View {
       .navigationTitle(field.room?.name ?? "SafeSight")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
+        ToolbarItem(placement: .topBarLeading) {
+          BrandMark(size: 22).foregroundStyle(.primary)
+        }
         ToolbarItem(placement: .topBarTrailing) {
           Menu {
             if let name = field.userName { Text("Signed in as \(name)") }
@@ -37,7 +40,7 @@ struct FieldView: View {
   private var glassesSection: some View {
     Section("Glasses") {
       HStack {
-        Circle().fill(glasses.status == .ready ? .green : .orange).frame(width: 10, height: 10)
+        Circle().fill(glasses.status == .ready ? Color.green : Brand.yellow).frame(width: 10, height: 10)
         Text(glasses.status.label)
         Spacer()
         switch glasses.status {
@@ -76,6 +79,7 @@ struct FieldView: View {
   private var actionSection: some View {
     Section {
       VStack(spacing: 12) {
+        AccentBar().frame(maxWidth: .infinity, alignment: .leading)
         Text(field.display)
           .font(.title3.weight(.semibold))
           .frame(maxWidth: .infinity, alignment: .leading)
@@ -85,11 +89,11 @@ struct FieldView: View {
           Button { Task { await field.capture() } } label: {
             Label("Capture", systemImage: "camera.fill").frame(maxWidth: .infinity, minHeight: 54)
           }
-          .buttonStyle(.borderedProminent)
+          .buttonStyle(PrimaryActionStyle())
           Button { Task { await field.ask() } } label: {
             Label("Ask", systemImage: "questionmark.bubble.fill").frame(maxWidth: .infinity, minHeight: 54)
           }
-          .buttonStyle(.bordered)
+          .buttonStyle(OutlineActionStyle())
         }
         .disabled(field.isBusy || field.roomId == nil)
         if field.phase == .listening {
@@ -112,7 +116,7 @@ struct FieldView: View {
           VStack(alignment: .leading, spacing: 4) {
             Text("\(turn.kind) · \(turn.time.formatted(date: .omitted, time: .shortened))").font(.caption).foregroundStyle(.secondary)
             Text("You: \(turn.heard.isEmpty ? "(nothing heard)" : turn.heard)").font(.subheadline)
-            Text("SafeSight: \(turn.reply)").font(.subheadline).foregroundStyle(.blue)
+            Text("\(Text("SafeSight:").bold()) \(turn.reply)").font(.subheadline)
           }
         }
       }

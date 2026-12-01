@@ -3,6 +3,7 @@ import { projectPage } from '@/lib/page-context';
 import { shiftSummary } from '@/lib/services/dashboard';
 import { historyLabel } from '@/lib/labels';
 import { Time } from '@/components/Time';
+import { Empty } from '@/components/Bits';
 
 export const dynamic = 'force-dynamic';
 
@@ -17,7 +18,7 @@ export default async function Shift({ params, searchParams }: { params: Promise<
         <div><h1>Shift summary</h1><p className="sub">{s.totalEvents} events on {s.records.length} records in the last {s.sinceHours} hours.</p></div>
         <div className="tabs">{[12, 24, 72, 168].map((h) => <Link key={h} href={`?hours=${h}`} className={h === s.sinceHours ? 'on' : undefined}>{h < 48 ? `${h} h` : `${h / 24} days`}</Link>)}</div>
       </div>
-      {s.records.length === 0 ? <div className="empty">Nothing happened in this time.</div> : (
+      {s.records.length === 0 ? <Empty title="No activity in this time" /> : (
         <div className="list">
           {s.records.map((r) => (
             <div key={r.record_id} className="card">
@@ -31,7 +32,7 @@ export default async function Shift({ params, searchParams }: { params: Promise<
               <ul className="timeline">
                 {r.events.map((e) => (
                   <li key={e.id}>
-                    <span className={`dot ${e.actor_type === 'ai' ? 'is-ai' : e.event.startsWith('decision:') ? 'is-decision' : ''}`} />
+                    <span className={`dot ${e.actor_type === 'ai' ? 'is-ai' : e.event.startsWith('decision:') ? 'is-decision' : e.event === 'status_changed' ? 'is-status' : ''}`} />
                     <div>{historyLabel(e.event)} · {e.by_name ?? 'System'}{e.actor_type === 'ai' && <span className="pill ai" style={{ marginLeft: 6 }}>AI</span>} <span className="when"><Time value={e.at} mode="time" /></span></div>
                   </li>
                 ))}

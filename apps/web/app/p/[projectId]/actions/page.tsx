@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { projectPage } from '@/lib/page-context';
 import { listActions } from '@/lib/services/dashboard';
 import { Time } from '@/components/Time';
-import { StatusPill } from '@/components/Bits';
+import { Empty, StatusPill } from '@/components/Bits';
 
 export const dynamic = 'force-dynamic';
 
@@ -23,7 +23,7 @@ export default async function ActionTracker({ params, searchParams }: { params: 
           {(['open', 'completed', 'all'] as const).map((s) => <Link key={s} href={`?status=${s}`} className={s === status ? 'on' : undefined}>{s[0].toUpperCase() + s.slice(1)}</Link>)}
         </div>
       </div>
-      {actions.length === 0 ? <div className="empty">No actions.</div> : (
+      {actions.length === 0 ? <Empty title="No assigned work">Approved items with an owner and a due date appear here.</Empty> : (
         <table>
           <thead><tr><th>Asset</th><th>Work</th><th>Owner</th><th>Due</th><th>Record status</th></tr></thead>
           <tbody>

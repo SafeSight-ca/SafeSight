@@ -8,7 +8,7 @@ import { listLocations } from '@/lib/services/places';
 import { getMe } from '@/lib/services/me';
 import { historyLabel, ORIGIN_LABEL, PURPOSE_LABEL, SOURCE_LABEL } from '@/lib/labels';
 import { Shell } from '@/components/Shell';
-import { StatusPill } from '@/components/Bits';
+import { Empty, StatusPill } from '@/components/Bits';
 import { Time } from '@/components/Time';
 import { AcceptSuggestion, Decisions, EditDescription, RelinkAsset, RemoveEvidence } from '@/components/RecordForms';
 
@@ -48,7 +48,7 @@ export default async function RecordPage({ params }: { params: Promise<{ id: str
 
   return (
     <Shell projectId={projectId} projectName={project?.name} userName={me.user.name} role={data.role}>
-      <p className="hint" style={{ margin: '0 0 8px' }}><Link href={`/p/${projectId}/review`}>← Review queue</Link></p>
+      <p className="back"><Link href={`/p/${projectId}/review`}>← Review queue</Link></p>
       <div className="page-head">
         <div>
           <h1>{data.asset?.tag && <span className="pill tag" style={{ marginRight: 10, fontSize: 16, verticalAlign: 'middle' }}>{data.asset.tag}</span>}{r.description || 'No description yet'}</h1>
@@ -67,11 +67,11 @@ export default async function RecordPage({ params }: { params: Promise<{ id: str
             {original && repair ? (
               <div className="compare">
                 <figure className="photo"><div className="label">Before</div><img src={original.url} alt="Original issue" /><figcaption style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}><span><Time value={original.captured_at} /> · {name(original.captured_by)}</span>{isReviewer && <RemoveEvidence recordId={r.id} evidenceId={original.id} />}</figcaption></figure>
-                <figure className="photo"><div className="label">After repair</div><img src={repair.url} alt="Repair" /><figcaption style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}><span><Time value={repair.captured_at} /> · {name(repair.captured_by)}</span>{isReviewer && <RemoveEvidence recordId={r.id} evidenceId={repair.id} />}</figcaption></figure>
+                <figure className="photo"><div className="label after">After repair</div><img src={repair.url} alt="Repair" /><figcaption style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}><span><Time value={repair.captured_at} /> · {name(repair.captured_by)}</span>{isReviewer && <RemoveEvidence recordId={r.id} evidenceId={repair.id} />}</figcaption></figure>
               </div>
             ) : null}
             {original && repair && evidence.some((e) => e.kind === 'photo' && e !== original && e !== repair) && <h3>All photos</h3>}
-            {photos.length === 0 && <div className="empty">No photos on this record yet.</div>}
+            {photos.length === 0 && <Empty title="No photos on this record yet" />}
             <div className="photos">
               {evidence.filter((e) => e.kind === 'photo' && !(original && repair && (e === original || e === repair))).map((e) => (
                 <figure key={`${e.id}-${e.purpose}`} className={`photo ${e.unlinked_at ? 'unlinked' : ''}`}>
@@ -112,7 +112,7 @@ export default async function RecordPage({ params }: { params: Promise<{ id: str
         <div>
           <section className="card section">
             <h2>Decision</h2>
-            {pendingRequest && <p className="msg ok" style={{ marginTop: 0 }}>Waiting for a photo from {name(pendingRequest.assigned_to)}: “{pendingRequest.instruction}”</p>}
+            {pendingRequest && <p className="msg wait" style={{ marginTop: 0 }}>Waiting for a photo from {name(pendingRequest.assigned_to)}: “{pendingRequest.instruction}”</p>}
             {r.origin === 'ai_suggested_pending' && isReviewer && (
               <div style={{ marginBottom: 12 }}>
                 <p className="hint">The AI suggested this issue. A person must accept it before it can be approved.</p>

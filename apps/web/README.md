@@ -16,6 +16,7 @@ lib/workflow.ts    workflow engine: every rule comes from the workflow definitio
 lib/db.ts          tiny database interface (Supabase Postgres in production, PGlite in tests)
 lib/storage.ts     file storage behind one interface (Supabase Storage now, R2 possible later)
 lib/voice/         speech-to-text (Whisper, behind an interface), fixed voice commands, spoken replies
+public/brand/      logo artwork and app icons from the SafeSight brand pack (01-Brand); styles in app/globals.css
 lib/agent/         the agent: tools over the services, rules (prompt.ts), memory between turns (session.ts)
 test/              acceptance tests: the D214A demo, edge cases, permissions, HTTP
 ```

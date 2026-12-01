@@ -10,10 +10,21 @@ export interface RecordRow {
   locationPath?: string; photoUrl: string | null; captured_at: string; origin: string; delayedSeconds: number;
 }
 
-/** One record in a list: photo, door, what is wrong, where, status. */
-export function RecordCard({ r }: { r: RecordRow }) {
+/** Nothing to show: the S mark and one calm line (brand voice: short, clear, practical). */
+export function Empty({ title, children }: { title: string; children?: React.ReactNode }) {
   return (
-    <Link href={`/records/${r.id}`} className="row-card">
+    <div className="empty">
+      <img src="/brand/icon-black.svg" alt="" />
+      <strong>{title}</strong>
+      {children && <span>{children}</span>}
+    </div>
+  );
+}
+
+/** One record in a list: photo, door, what is wrong, where, status. `attention`: a person must decide. */
+export function RecordCard({ r, attention }: { r: RecordRow; attention?: boolean }) {
+  return (
+    <Link href={`/records/${r.id}`} className={`row-card${attention ? ' attention' : ''}`}>
       {r.photoUrl ? <img className="thumb" src={r.photoUrl} alt="" /> : <div className="thumb">No photo</div>}
       <div>
         <div className="row-title">
