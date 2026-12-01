@@ -5,6 +5,7 @@ import { createSupabaseStorage, supabaseAdmin, type FileStorage } from './storag
 import { AppError } from './errors';
 import type { Ctx } from './context';
 import { createOpenAITranscriber, type Transcriber } from './voice/transcriber';
+import { devMode, localStorage } from './dev';
 
 let db: Db | undefined;
 let storage: FileStorage | undefined;
@@ -35,7 +36,10 @@ export function getDb(): Db {
 }
 
 export function getStorage(): FileStorage {
-  storage ??= createSupabaseStorage(supabaseAdmin());
+  if (!storage) {
+    const devDir = process.env.SAFESIGHT_DEV_STORAGE_DIR;
+    storage = devMode() && devDir ? localStorage(devDir) : createSupabaseStorage(supabaseAdmin());
+  }
   return storage;
 }
 

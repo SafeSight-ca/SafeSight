@@ -1,0 +1,33 @@
+import Link from 'next/link';
+import { Time } from './Time';
+
+export function StatusPill({ label, phase }: { label: string; phase?: string }) {
+  return <span className={`pill ${phase ?? 'active'}`}>{label}</span>;
+}
+
+export interface RecordRow {
+  id: string; asset_tag: string | null; description: string | null; statusLabel: string; phase: string;
+  locationPath?: string; photoUrl: string | null; captured_at: string; origin: string; delayedSeconds: number;
+}
+
+/** One record in a list: photo, door, what is wrong, where, status. */
+export function RecordCard({ r }: { r: RecordRow }) {
+  return (
+    <Link href={`/records/${r.id}`} className="row-card">
+      {r.photoUrl ? <img className="thumb" src={r.photoUrl} alt="" /> : <div className="thumb">No photo</div>}
+      <div>
+        <div className="row-title">
+          {r.asset_tag && <span className="pill tag" style={{ marginRight: 8 }}>{r.asset_tag}</span>}
+          {r.description || <em>No description yet</em>}
+        </div>
+        <div className="row-meta">
+          <span>{r.locationPath}</span>
+          <span>Captured <Time value={r.captured_at} mode="relative" /></span>
+          {r.delayedSeconds > 300 && <span className="pill bad">Arrived {Math.round(r.delayedSeconds / 60)} min late</span>}
+          {r.origin === 'ai_suggested_pending' && <span className="pill ai">AI suggestion</span>}
+        </div>
+      </div>
+      <StatusPill label={r.statusLabel} phase={r.phase} />
+    </Link>
+  );
+}

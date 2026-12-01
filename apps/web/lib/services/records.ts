@@ -336,6 +336,8 @@ export async function getRecord(ctx: Ctx, input: { recordId: string }) {
     return {
       record: strip(rec),
       statusLabel: rec.definition.statuses[rec.work_status]?.label ?? rec.work_status,
+      phase: phaseOf(rec.definition, rec.work_status),
+      statusLabels: Object.fromEntries(Object.entries(rec.definition.statuses).map(([k, v]) => [k, v.label ?? k])),
       locationPath: paths.get(rec.location_id),
       asset,
       evidence,
@@ -344,6 +346,10 @@ export async function getRecord(ctx: Ctx, input: { recordId: string }) {
       history,
       missingFields: missingFields(rec.definition, rec, kinds),
       availableEvents: availableEvents(rec.definition, rec.work_status, role, ctx.actorType),
+      availableTransitions: rec.definition.transitions
+        .filter((t) => availableEvents(rec.definition, rec.work_status, role, ctx.actorType).includes(t.event))
+        .map((t) => ({ event: t.event, to: t.to, toLabel: rec.definition.statuses[t.to]?.label ?? t.to, requires: t.requires ?? [], party: t.party ?? null })),
+      role,
     };
   });
 }
@@ -351,19 +357,22 @@ export async function getRecord(ctx: Ctx, input: { recordId: string }) {
 interface ListRow {
   id: string; type: string; work_status: string; origin: string; title: string | null; description: string | null;
   location_id: string; asset_id: string | null; created_by: string | null; captured_at: string; received_at: string;
-  updated_at: string; asset_tag: string | null; definition: WorkflowDefinition;
+  updated_at: string; asset_tag: string | null; definition: WorkflowDefinition; photo_ref: string | null;
 }
 
 /** Lists records for the dashboard. `needsDecision` marks what waits for a reviewer. */
 export async function listRecords(
   ctx: Ctx,
-  input: { projectId: string; statuses?: string[]; locationId?: string; assetId?: string; openOnly?: boolean; limit?: number },
+  input: { projectId: string; statuses?: string[]; locationId?: string; assetId?: string; openOnly?: boolean; limit?: number; withPhotos?: boolean },
 ) {
   return withActor(ctx.db, actorOf(ctx), async (tx) => {
     const role = await roleIn(tx, input.projectId, ctx.userId);
     const rows = await tx.query<ListRow>(
       `select r.id, r.type, r.work_status, r.origin, r.title, r.description, r.location_id, r.asset_id, r.created_by,
-              r.captured_at, r.received_at, r.updated_at, a.tag as asset_tag, w.definition
+              r.captured_at, r.received_at, r.updated_at, a.tag as asset_tag, w.definition,
+              (select e.file_ref from record_evidence re join evidence e on e.id = re.evidence_id
+                where re.record_id = r.id and re.unlinked_at is null and e.kind = 'photo'
+                order by (re.purpose = 'original') desc, e.captured_at limit 1) as photo_ref
          from records r
          join workflow_definitions w on w.id = r.workflow_definition_id
          left join assets a on a.id = r.asset_id
@@ -381,6 +390,10 @@ export async function listRecords(
        role, ctx.userId, Math.min(input.limit ?? 200, 500)],
     );
     const paths = await locationPaths(tx, [...new Set(rows.map((r) => r.location_id))]);
+    const photoUrls = new Map<string, string | null>();
+    if (input.withPhotos && ctx.storage) {
+      for (const r of rows) if (r.photo_ref) photoUrls.set(r.id, await ctx.storage.createDownloadUrl(r.photo_ref).catch(() => null));
+    }
     return {
       records: rows.map(({ definition: def, ...r }) => {
         const reviewerEvents = def.transitions.filter((t) => t.from.includes(r.work_status) && t.roles.includes('reviewer') && !t.party);
@@ -388,6 +401,8 @@ export async function listRecords(
         return {
           ...r,
           statusLabel: def.statuses[r.work_status]?.label ?? r.work_status,
+          phase: phaseOf(def, r.work_status),
+          photoUrl: photoUrls.get(r.id) ?? null,
           locationPath: paths.get(r.location_id),
           needsDecision: (phase === 'initial' || phase === 'active') && reviewerEvents.length > 0,
           // Late arrival (offline capture) is visible to the reviewer.

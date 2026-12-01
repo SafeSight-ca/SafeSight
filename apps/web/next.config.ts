@@ -11,6 +11,7 @@ if (existsSync(envFile)) process.loadEnvFile(envFile);
 const config: NextConfig = {
   outputFileTracingRoot: repoRoot,
   serverExternalPackages: ['postgres'],
+  agentRules: false, // don't write an AGENTS.md into the repo on `next dev`
 };
 
 export default config;

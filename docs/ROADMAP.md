@@ -8,7 +8,7 @@ spec: the glasses come early because they are the part with the most unknowns.
 | 0 | Repo, schema, seed data, workflow file, tool contracts, database tests **(done in the first commit)** | `npm run check` passes |
 | 1 | Backend: Next.js API, Supabase Auth, file storage, role-checked transitions, document search **(done 2026-11-30: `npm run smoke` passes on the Supabase project)** | A record with a photo can be created, linked to room and door, moved through the deficiency lifecycle by role, and every change is in History |
 | 2 | **Glasses slice (Gen 2, no display):** iOS app + Device Access Toolkit. Voice and photo in, Whisper, backend, spoken reply. Fixed commands, no agent yet **(backend done: `npm run smoke:voice` passes locally and on Vercel, safe-sight-kappa.vercel.app, 2026-11-30; iOS app written, not yet built on the Mac)** | Say "capture this, the closer is missing" on the glasses: a draft record with photo and transcript appears, and you hear "Saved" |
-| 3 | Dashboard: review queue, record page, approve, assign, request photo, verify, close | A reviewer runs a draft through the full lifecycle by hand |
+| 3 | Dashboard: review queue, record page, approve, assign, request photo, verify, close **(built 2026-11-30; full lifecycle passes by hand in a browser on a local database: approve, rework, accept and close, request a photo, AI suggestion, role limits. To do: same run on Vercel with real sign-in)** | A reviewer runs a draft through the full lifecycle by hand |
 | 4 | Agent in text, then connected to the voice path. 11 tools, rules, evals | Typed demo conversations pass in `evals/`, then pass by voice |
 | 5 | Full demo hands-free on Gen 2 (audio-first), two users on two visits | The whole door D214A scenario runs without touching a screen |
 | 6 | Display glasses: Ray-Ban Display messages from the spec | Demo runs with the short display labels |
@@ -17,7 +17,7 @@ spec: the glasses come early because they are the part with the most unknowns.
 
 ## After the MVP: toward the full product
 
-- Shift summary and reports; handover workflow.
+- Reports and exports; handover workflow. (A first shift summary is in the dashboard.)
 - Admin screens to build workflows without editing JSON.
 - Integrations with a company's issue register and document system.
 - Several companies in one installation; Android.

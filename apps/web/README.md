@@ -1,11 +1,16 @@
 # apps/web: backend API (phase 1) and dashboard (phase 3)
 
-Next.js on Vercel. The API is done; the dashboard comes in phase 3.
+Next.js on Vercel. One app serves the API (for the phone and glasses) and the dashboard (for reviewers).
 
 ## How it is built
 
 ```
 app/api/...        thin route files: sign-in check, input check (zod), call a service
+app/p/, app/records/, app/login/   dashboard pages (server components that call the services)
+app/actions.ts     dashboard server actions: sign in/out, workflow decisions, corrections
+components/        dashboard UI pieces; decision forms are built from the workflow definition
+lib/session.ts     dashboard sign-in: Supabase tokens in httpOnly cookies; proxy.ts refreshes them
+lib/dev.ts         development-only shortcuts (see "Dashboard without Supabase" below)
 lib/services/      the real logic: places, evidence, records, tasks, documents
 lib/workflow.ts    workflow engine: every rule comes from the workflow definition
 lib/db.ts          tiny database interface (Supabase Postgres in production, PGlite in tests)
@@ -16,7 +21,8 @@ test/              acceptance tests: the D214A demo, edge cases, permissions, HT
 
 Rules that hold everywhere:
 
-- Every request needs `Authorization: Bearer <Supabase access token>`.
+- Every API request needs `Authorization: Bearer <Supabase access token>`. Dashboard pages use
+  the same Supabase sign-in, kept in httpOnly cookies, and call the same services.
 - Roles come from `project_members` and are checked in the services, never in the client.
 - Every change runs in one transaction with the acting user set, so History records who did it.
   The agent (phase 4) calls the services directly with `actorType: 'ai'` and can only run
@@ -65,6 +71,35 @@ npm run smoke        # in a second terminal: the whole D214A demo against your r
 npm run smoke:voice  # phase 2: does what the iPhone does, with a recorded sentence and real Whisper
 ```
 
+## Dashboard
+
+Open http://localhost:3000 (or the Vercel URL) and sign in with a demo user from
+`seed/.demo-users.json`. Use the Supervisor to review.
+
+| Page | What it shows |
+|---|---|
+| `/p/<project>/review` | Review queue: what needs your decision, what waits on the field. Photo, place, late-arrival and AI badges |
+| `/records/<id>` | Before and after photos, what was said, the decisions you may take now, details, corrections, full History |
+| `/p/<project>/actions` | Action tracker: assigned work, overdue first |
+| `/p/<project>/places` | Location tree with open counts; click to filter the queue |
+| `/p/<project>/shift` | Shift summary: everything that happened in the last 12 h / 24 h / 3 / 7 days |
+
+The decision forms come from the workflow file: each event shows only the inputs it `requires`
+(reason, instruction, person, due date). Steps that need a new photo from the field (submit repair,
+add the requested photo) are done from the glasses or phone, not the dashboard. Assignees see only
+their own work; a record that is not theirs is a 404.
+
+### Dashboard without Supabase (development only)
+
+To work on the pages with a local Postgres and no Supabase, add to `.env`:
+
+```bash
+SAFESIGHT_DEV_LOGIN=1                        # sign-in page offers "use this demo user"
+SAFESIGHT_DEV_STORAGE_DIR=/tmp/safesight-files  # photos from a local folder
+```
+
+Both work only under `next dev`. In a production build (and on Vercel) they are ignored.
+
 ## Tests
 
 `npm test` (in this folder) or `npm run check` (repo root) runs everything in an in-memory
@@ -82,5 +117,6 @@ TEST_PG_URL=postgres://localhost/postgres npm test
 ## Deploy on Vercel
 
 New project from the GitHub repo, **Root Directory** `apps/web`. Add the environment variables
-`DATABASE_URL` (transaction pooler, port 6543), `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`.
+`DATABASE_URL` (transaction pooler, port 6543), `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`,
+and (recommended, for dashboard sign-in) `SUPABASE_ANON_KEY`.
 Then `API_URL=https://<your-app>.vercel.app npm run smoke` from your computer.

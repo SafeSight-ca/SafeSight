@@ -1,0 +1,54 @@
+import Link from 'next/link';
+import { projectPage } from '@/lib/page-context';
+import { listRecords } from '@/lib/services/records';
+import { RecordCard } from '@/components/Bits';
+
+export const dynamic = 'force-dynamic';
+
+const VIEWS = { open: 'Open', closed: 'Closed', all: 'All' } as const;
+
+export default async function ReviewQueue({ params, searchParams }: {
+  params: Promise<{ projectId: string }>; searchParams: Promise<{ view?: string; location?: string; asset?: string }>;
+}) {
+  const { projectId } = await params;
+  const sp = await searchParams;
+  const view = (sp.view && sp.view in VIEWS ? sp.view : 'open') as keyof typeof VIEWS;
+  const { ctx, project } = await projectPage(projectId);
+  const { records } = await listRecords(ctx, {
+    projectId, withPhotos: true, openOnly: view === 'open', locationId: sp.location, assetId: sp.asset,
+  });
+  const shown = view === 'closed' ? records.filter((r) => r.phase === 'done' || r.phase === 'terminal') : records;
+  const isReviewer = project.role === 'reviewer' || project.role === 'admin';
+  const decide = shown.filter((r) => r.needsDecision && isReviewer);
+  const rest = shown.filter((r) => !(r.needsDecision && isReviewer));
+  const filtered = sp.location || sp.asset;
+  const qs = (v: string) => `?view=${v}${sp.location ? `&location=${sp.location}` : ''}${sp.asset ? `&asset=${sp.asset}` : ''}`;
+
+  return (
+    <>
+      <div className="page-head">
+        <div>
+          <h1>Review queue</h1>
+          <p className="sub">
+            {isReviewer ? 'Issues from the field. Decide, assign, and verify repairs.' : 'The records you captured or were assigned.'}
+            {filtered && <> · Filtered by place. <Link href={`/p/${projectId}/review?view=${view}`}>Clear filter</Link></>}
+          </p>
+        </div>
+        <div className="tabs">
+          {Object.entries(VIEWS).map(([k, label]) => <Link key={k} href={qs(k)} className={k === view ? 'on' : undefined}>{label}</Link>)}
+        </div>
+      </div>
+
+      {isReviewer && view !== 'closed' && (
+        <section className="section">
+          <h3>Needs your decision ({decide.length})</h3>
+          {decide.length ? <div className="list">{decide.map((r) => <RecordCard key={r.id} r={r} />)}</div> : <div className="empty">Nothing waiting for you. Nice.</div>}
+        </section>
+      )}
+      <section className="section">
+        <h3>{isReviewer && view !== 'closed' ? `Waiting on the field (${rest.length})` : `Records (${rest.length})`}</h3>
+        {rest.length ? <div className="list">{rest.map((r) => <RecordCard key={r.id} r={r} />)}</div> : <div className="empty">No records here.</div>}
+      </section>
+    </>
+  );
+}
