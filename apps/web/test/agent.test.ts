@@ -318,3 +318,43 @@ test('draft_record even before capture_evidence keeps the photo; an answer about
   rec = await getRecord(as(db, A), { recordId: first });
   assert.equal((rec.record as { asset_id: string }).asset_id, IDS.d214b);
 });
+
+test('an answer saved as a note (as Haiku did) still updates the incomplete draft, and the note goes on it', async () => {
+  const db = await createTestDb();
+  const A = IDS.workerA;
+  await turn(db, A, '', [{ say: 'OK' }], { qrCode: 'SS-LOC-L2-214' });
+  const ph = await photo(db);
+  const first = await turn(db, A, 'Capture this, the hinge is loose.', [
+    { call: [['capture_evidence', {}], ['draft_record', { description: 'Hinge loose', origin: 'crew_identified' }]] },
+    { say: 'Saved. Which door is it?' },
+  ], { attachments: [{ evidenceId: ph, kind: 'photo' }] });
+  const id = first.state.recordId!;
+
+  const r = await turn(db, A, "It's D214B.", [
+    { call: [['capture_evidence', {}], ['find_asset', { query: 'D214B' }], ['draft_record', { description: 'Hinge loose', origin: 'crew_identified' }]] },
+    { call: [['update_record', { assetQuery: 'D214B' }]] },
+    { call: [['submit_for_review', {}]] },
+    { say: 'D214B. Sent for review.' },
+  ]);
+  assert.deepEqual(r.toolCalls.map((c) => [c.tool, c.ok, c.code]), [
+    ['capture_evidence', true, undefined], ['find_asset', true, undefined], ['draft_record', false, 'CONFLICT'],
+    ['update_record', true, undefined], ['submit_for_review', true, undefined],
+  ]);
+  assert.match(String(r.toolCalls[2].detail), /update_record/);
+  const [{ n }] = await db.query<{ n: number }>('select count(*)::int as n from records');
+  assert.equal(n, 1, 'no second draft');
+  const rec = await getRecord(as(db, A), { recordId: id });
+  assert.equal((rec.record as { asset_id: string }).asset_id, IDS.d214b);
+  const notes = (rec.evidence as Array<{ kind: string; transcript: string | null }>).filter((e) => e.kind === 'voice_note').map((e) => e.transcript);
+  assert.ok(notes.includes("It's D214B."), 'the answer is kept on the same record');
+  assert.deepEqual(r.state.evidenceIds ?? [], []);
+
+  // Once that draft is complete, a NEW problem with a new photo is a new draft (allowed).
+  const ph2 = await photo(db);
+  const next = await turn(db, A, 'Capture this, the lockset is broken.', [
+    { call: [['capture_evidence', {}], ['draft_record', { description: 'Lockset broken', origin: 'crew_identified' }]] },
+    { say: 'Saved.' },
+  ], { attachments: [{ evidenceId: ph2, kind: 'photo' }] });
+  assert.equal(next.toolCalls[1].ok, true);
+  assert.notEqual(next.state.recordId, id);
+});

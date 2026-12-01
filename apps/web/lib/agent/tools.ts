@@ -5,9 +5,9 @@ import { one, withActor } from '../db';
 import { actorOf, type Ctx } from '../context';
 import { AppError } from '../errors';
 import { findAssets, findLocations } from '../services/places';
-import { createEvidence } from '../services/evidence';
+import { createEvidence, linkEvidence } from '../services/evidence';
 import { searchDocuments } from '../services/documents';
-import { createDraft, findOpenItems, relinkRecord, submitForReview, transitionRecord, updateRecord } from '../services/records';
+import { createDraft, findOpenItems, getRecord, relinkRecord, submitForReview, transitionRecord, updateRecord } from '../services/records';
 import { getMyTasks } from '../services/tasks';
 import type { AgentState } from './session';
 
@@ -176,8 +176,13 @@ export function agentTools(t: AgentToolsContext) {
       execute: guarded(t, 'draft_record', async ({ description, type, origin }: { description: string; type: string; origin: 'crew_identified' | 'ai_suggested_pending' }) => {
         const sc = scratchOf(t);
         // An answer about the draft already open in this conversation is a correction, not a new record.
-        if (state.recordId && !t.attachments.length && !sc.explicitCapture && !state.evidenceIds?.length) {
-          return fail('CONFLICT', 'a draft is already open in this conversation and nothing new was captured: change it with update_record (door: assetQuery, text: description)');
+        if (state.recordId) {
+          const open = await getRecord(ctx, { recordId: state.recordId }).catch(() => null);
+          const incomplete = open && open.phase === 'initial' && open.missingFields.length > 0;
+          const newPhoto = t.attachments.some((a) => a.kind === 'photo');
+          if ((incomplete && !newPhoto) || (!t.attachments.length && !sc.explicitCapture && !state.evidenceIds?.length)) {
+            return fail('CONFLICT', `the draft in this conversation${incomplete ? ` is still missing: ${open!.missingFields.join(', ')}. This answer belongs to it` : ' is already open and nothing new was captured'}. Change it with update_record (door: assetQuery, text: description); do not make a new draft`);
+          }
         }
         // Capture first, whatever order the model called the tools in: this turn's photo goes on this draft.
         if (!sc.captured) {
@@ -210,6 +215,11 @@ export function agentTools(t: AgentToolsContext) {
       inputSchema: z.object({ description: z.string().optional(), assetQuery: z.string().optional().describe('The door tag, to set or change the door') }),
       execute: guarded(t, 'update_record', async ({ description, assetQuery }: { description?: string; assetQuery?: string }) => {
         if (!state.recordId) return fail('NOT_FOUND', 'no record in this conversation');
+        // What the worker captured while answering (a note, a photo) goes on this record too.
+        for (const evidenceId of state.evidenceIds ?? []) {
+          await linkEvidence(ctx, { recordId: state.recordId, evidenceId, purpose: 'supporting' });
+        }
+        state.evidenceIds = [];
         if (assetQuery) {
           const { matches } = await findAssets(ctx, { projectId, query: assetQuery, locationId: state.location?.id });
           const here = matches.filter((m) => m.in_location);
