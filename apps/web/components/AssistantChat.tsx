@@ -161,7 +161,7 @@ export function AssistantChat({ projectId, rooms, initialLines, initialState }: 
         {lines.length === 0 && (
           <div className="chat-empty">
             <img src="/safi/hello-256.png" alt="Safi waving" width={96} height={96} />
-            <strong>Hey there, I&apos;m Safi. What would you like a second pair of eyes on today?</strong>
+            <strong>Hey there, I&apos;m Safi. How can I help on site today?</strong>
             <span>Try “I&apos;m on Level 2, Room 214”, then “Work on door D214A”, “Which closer is specified here?”, or add a photo and say “Capture this, the closer is missing.”</span>
           </div>
         )}
