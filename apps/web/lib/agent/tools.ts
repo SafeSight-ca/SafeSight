@@ -349,7 +349,7 @@ export function agentTools(t: AgentToolsContext) {
       description: "The worker says their assigned repair is done. Needs a photo of the finished repair. First call without confirmed: it returns a question to read back. Call again with confirmed: true only after the worker says yes in a later turn.",
       inputSchema: z.object({
         recordId: z.string().optional().describe('From get_my_tasks work; leave out if there is only one here'),
-        confirmed: z.boolean().optional().describe('True only when the worker said yes to the read-back'),
+        confirmed: z.boolean().optional().describe('true when the worker said yes to the read-back (the yes must be in their reply after it)'),
       }),
       execute: guarded(t, 'submit_repair', async ({ recordId, confirmed }: { recordId?: string; confirmed?: boolean }) => {
         const sc = scratchOf(t);
@@ -368,6 +368,11 @@ export function agentTools(t: AgentToolsContext) {
           await transitionRecord(ctx, { recordId: pending.recordId, event: 'submit_repair', evidenceId: pending.evidenceId });
           state.recordId = pending.recordId;
           return { ok: true, status: 'repair submitted; the supervisor will check it', door: pending.door };
+        }
+
+        // Already read back in an earlier turn, and no new photo: the worker is answering it.
+        if (pending && !sc.repairAsked && !photo && (!recordId || recordId === pending.recordId)) {
+          return fail('INVALID', 'this repair was already read back. If the worker said yes, call submit_repair again now with confirmed: true. If they said no, do nothing and say it is not submitted.');
         }
 
         // Which repair: the one named, the one read back before, or the only one here.

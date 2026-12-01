@@ -458,8 +458,10 @@ test('a contractor says the repair is done: photo, read-back, yes in the next tu
   assert.equal((await getRecord(as(db, C), { recordId: id }) as { record: { work_status: string } }).record.work_status, 'open');
   assert.deepEqual(r.state.evidenceIds ?? [], [], 'the repair photo does not start a new draft');
 
-  // The yes comes next turn: submitted, the photo is the repair photo, the action is complete.
-  r = await turn(db, C, 'Yes.', [{ call: [['submit_repair', { confirmed: true }]] }, { say: 'Sent to the supervisor.' }]);
+  // The yes comes next turn. If the model forgets confirmed (as Haiku did), the tool tells it, and it retries.
+  r = await turn(db, C, 'Yes.', [{ call: [['submit_repair', {}]] }, { call: [['submit_repair', { confirmed: true }]] }, { say: 'Sent to the supervisor.' }]);
+  assert.match(String(toolOut(r.seen, 1).detail), /already read back.*confirmed: true/);
+  r = { ...r, toolCalls: r.toolCalls.slice(1) };
   assert.match(r.seen[0].system, /Waiting for the worker's yes or no: mark the repair on D214A as done/);
   assert.equal(r.toolCalls[0].ok, true);
   const rec = await getRecord(as(db, IDS.supervisor), { recordId: id }) as unknown as { record: { work_status: string }; evidence: Array<{ id: string; purpose: string }> };

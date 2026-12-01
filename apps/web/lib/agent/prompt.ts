@@ -80,7 +80,7 @@ export function situation(s: Situation): string {
   if (st.pendingLocation) lines.push(`Waiting for the worker to confirm the room: ${st.pendingLocation.name} (${st.pendingLocation.path}), id ${st.pendingLocation.id}.`);
   lines.push(st.asset ? `Active door/asset: ${st.asset.tag} (${st.asset.type}).` : 'Active door/asset: none.');
   if (st.recordId) lines.push(`Record being worked on: id ${st.recordId}.`);
-  if (st.pendingRepair) lines.push(`Waiting for the worker's yes or no: mark the repair on ${st.pendingRepair.door ?? 'the item'} as done.`);
+  if (st.pendingRepair) lines.push(`Waiting for the worker's yes or no: mark the repair on ${st.pendingRepair.door ?? 'the item'} as done. If they say yes, call submit_repair with confirmed: true.`);
   if (s.checklist) {
     const c = s.checklist;
     lines.push(c.status === 'completed'
