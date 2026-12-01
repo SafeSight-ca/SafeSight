@@ -1,11 +1,13 @@
 import Link from 'next/link';
-import { signOut } from '@/app/actions';
+import { canSetUp } from '@/lib/nav';
 import { NavLinks } from './NavLinks';
 import { ProjectSwitcher } from './ProjectSwitcher';
+import { UserMenu } from './UserMenu';
 
-/** Top bar: four sections, the assistant, Setup, the project menu and the person. */
-const ROLE_NAME: Record<string, string> = { worker: 'worker', reviewer: 'supervisor', assignee: 'contractor', admin: 'admin' };
-
+/**
+ * Top bar. Left: logo, then the project (a menu to switch). Middle: the four sections.
+ * Right: Ask Safi, then the person's menu (account, project setup, sign out).
+ */
 export function Shell({ projectId, projectName, userName, role, projects, children }: {
   projectId: string; projectName?: string; userName?: string | null; role?: string;
   /** All the person's projects, for the switcher. */
@@ -21,12 +23,10 @@ export function Shell({ projectId, projectName, userName, role, projects, childr
           {/* The wordmark is artwork: never retype it (brand guide). */}
           <img src="/brand/logo-horizontal-white.svg" alt="SafeSight" />
         </Link>
+        <span className="bar-divider" aria-hidden />
+        <ProjectSwitcher current={projectId} projects={list} canCreate={canCreate && !!projects} />
         <NavLinks projectId={projectId} role={role} />
-        <div className="who">
-          <ProjectSwitcher current={projectId} projects={list} canCreate={canCreate && !!projects} />
-          <Link href="/account" className="me" title="Your account"><span className="name">{userName}</span>{role ? <span className="role"> · {ROLE_NAME[role] ?? role}</span> : null}</Link>
-          <form action={signOut}><button type="submit">Sign out</button></form>
-        </div>
+        <UserMenu name={userName ?? 'You'} role={role} setupHref={canSetUp(role) ? `/p/${projectId}/setup` : undefined} />
       </header>
       <main className="page">{children}</main>
     </>
