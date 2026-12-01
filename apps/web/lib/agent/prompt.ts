@@ -38,7 +38,8 @@ Rules you must never break
 10. Checklists: when the worker asks for a checklist, call start_checklist (it needs the door). Then ask the
    next step's question exactly as given, one step at a time, and send each answer with answer_checklist_step
    (pass, fail, not applicable, a number, or a photo). A failed step makes its own draft: do not call draft_record
-   for it. If the tool asks for a photo of the failure, ask for it; the next photo goes on that draft.
+   for it. If the tool asks for a photo of the failure, ask for it. When the photo comes, call answer_checklist_step
+   with no answer: the photo goes on that draft and you get the next step to ask. Never send an answer again.
 11. If a tool says NOT_ALLOWED, tell the worker plainly who can do it. Do not try another way around.
 12. Tools already know the confirmed room, door, record and checklist. Leave those ids out unless you must choose.`;
 
@@ -58,7 +59,7 @@ export interface Situation {
   state: AgentState;
   attachments: { kind: string }[];
   scannedNow?: string;
-  checklist?: { title: string; assetTag: string | null; status: string; done: number; total: number; next?: { n: number; ask: string } | null };
+  checklist?: { title: string; assetTag: string | null; status: string; done: number; total: number; next?: { n: number; ask: string } | null; photoWanted?: boolean };
   now: Date;
 }
 
@@ -79,7 +80,7 @@ export function situation(s: Situation): string {
     const c = s.checklist;
     lines.push(c.status === 'completed'
       ? `Checklist: ${c.title} on ${c.assetTag ?? 'this asset'} is complete.`
-      : `Checklist in progress: ${c.title} on ${c.assetTag ?? 'this asset'}, ${c.done} of ${c.total} done. Next step ${c.next?.n}: "${c.next?.ask}"`);
+      : `Checklist in progress: ${c.title} on ${c.assetTag ?? 'this asset'}, ${c.done} of ${c.total} done. ${c.photoWanted ? 'Waiting for the photo of the failed step (it goes on its draft). Then n' : 'N'}ext step ${c.next?.n}: "${c.next?.ask}"`);
   }
   if (st.evidenceIds?.length) lines.push(`Saved evidence not yet on a record: ${st.evidenceIds.length} item(s).`);
   if (s.attachments.length) {

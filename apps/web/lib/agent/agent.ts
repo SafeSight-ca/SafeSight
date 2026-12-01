@@ -82,7 +82,7 @@ export async function runAgentTurn(userCtx: Ctx, input: AgentTurnInput): Promise
   let checklist: Situation['checklist'];
   if (state.checklistRunId) {
     const run = await getRun(ctx, { runId: state.checklistRunId }).catch(() => null);
-    if (run) checklist = { title: run.title, assetTag: run.assetTag, status: run.status, done: run.progress.done, total: run.progress.total, next: run.next ? { n: run.next.n, ask: run.next.ask } : null };
+    if (run) checklist = { title: run.title, assetTag: run.assetTag, status: run.status, done: run.progress.done, total: run.progress.total, next: run.next ? { n: run.next.n, ask: run.next.ask } : null, photoWanted: !!state.checklistPhotoFor };
     else delete state.checklistRunId;
   }
 

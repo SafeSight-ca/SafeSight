@@ -16,6 +16,8 @@ export interface AgentState {
   evidenceIds?: string[];
   /** The checklist being worked through. */
   checklistRunId?: string;
+  /** Draft made from a failed checklist step that still needs its photo. */
+  checklistPhotoFor?: string;
 }
 
 export interface AgentSession {

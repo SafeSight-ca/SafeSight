@@ -9,7 +9,7 @@ import { createEvidence, linkEvidence } from '../services/evidence';
 import { searchDocuments } from '../services/documents';
 import { createDraft, findOpenItems, getRecord, relinkRecord, submitForReview, transitionRecord, updateRecord } from '../services/records';
 import { getMyTasks } from '../services/tasks';
-import { answerStep, startChecklist, type RunView } from '../services/checklists';
+import { answerStep, getRun, startChecklist, type RunView } from '../services/checklists';
 import type { AgentState } from './session';
 
 export interface ToolCallLog { tool: string; input: unknown; ok: boolean; code?: string; detail?: string; ask?: string }
@@ -229,6 +229,7 @@ export function agentTools(t: AgentToolsContext) {
           await linkEvidence(ctx, { recordId: state.recordId, evidenceId, purpose: 'supporting' });
         }
         state.evidenceIds = [];
+        if (state.checklistPhotoFor === state.recordId) delete state.checklistPhotoFor;
         if (assetQuery) {
           const { matches } = await findAssets(ctx, { projectId, query: assetQuery, locationId: state.location?.id });
           const here = matches.filter((m) => m.in_location);
@@ -314,9 +315,18 @@ export function agentTools(t: AgentToolsContext) {
         const thisTurn = new Set([...(sc.captured ?? []), ...t.attachments.map((a) => a.evidenceId)]);
         sc.captured = [...thisTurn];
         state.evidenceIds = (state.evidenceIds ?? []).filter((id) => !thisTurn.has(id));
+        // The photo asked for after a failed step goes on that step's draft. Nothing else is answered.
+        const waiting = state.checklistPhotoFor;
+        delete state.checklistPhotoFor;
+        if (waiting && photo) {
+          await linkEvidence(ctx, { recordId: waiting, evidenceId: photo.evidenceId, purpose: 'supporting' });
+          state.recordId = waiting;
+          return { ok: true, photoAdded: 'The photo is on the deficiency draft for the failed step. No step was answered.', ...nextOf(await getRun(ctx, { runId: state.checklistRunId })) };
+        }
         try {
           const out = await answerStep(ctx, { runId: state.checklistRunId, result, value: reading, note, evidenceId: photo?.evidenceId });
           if (out.createdRecordId) state.recordId = out.createdRecordId;
+          if (out.createdRecordId && out.missing.includes('photo')) state.checklistPhotoFor = out.createdRecordId;
           const prompts = out.createdRecordId ? await missingPrompts(ctx, out.createdRecordId, out.missing) : [];
           return {
             ok: true, saved: { step: out.step.n, result: out.step.result, ...(out.step.value != null ? { reading: out.step.value } : {}) },

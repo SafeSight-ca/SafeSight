@@ -403,3 +403,33 @@ test('checklist by voice: start on the active door, step by step; a failed step 
   const latch = await getRecord(as(db, A), { recordId: r.state.recordId! });
   assert.deepEqual((latch.evidence as Array<{ id: string }>).map((e) => e.id), [ph2]);
 });
+
+test('the photo asked for after a failed step goes on its draft, even when the model repeats the answer (as Haiku did)', async () => {
+  const db = await createTestDb();
+  const A = IDS.workerA;
+  await turn(db, A, '', [{ say: 'Room 214.' }], { qrCode: 'SS-LOC-L2-214' });
+  await turn(db, A, 'Door checklist on D214A.', [{ call: [['find_asset', { query: 'D214A' }]] }, { call: [['start_checklist', {}]] }, { say: 'Step 1.' }]);
+  await turn(db, A, 'Installed.', [{ call: [['answer_checklist_step', { result: 'pass' }]] }, { say: 'Step 2.' }]);
+  let r = await turn(db, A, 'About three seconds.', [{ call: [['answer_checklist_step', { reading: 3 }]] }, { say: 'Take a photo.' }]);
+  const draftId = r.state.recordId!;
+  assert.equal(r.state.checklistPhotoFor, draftId);
+
+  // The next turn tells the model a photo is awaited.
+  const ph = await photo(db);
+  r = await turn(db, A, "Here's the photo.", [
+    { call: [['answer_checklist_step', { result: 'fail', reading: 3, note: 'Photo of the door closer sent.' }]] }, { say: 'Added. Step 3: does the latch catch?' },
+  ], { attachments: [{ evidenceId: ph, kind: 'photo' }] });
+  assert.match(r.seen[0].system, /Waiting for the photo of the failed step/);
+  const out = toolOut(r.seen, 1) as { photoAdded: string; next: { step: number } };
+  assert.ok(out.photoAdded);
+  assert.equal(out.next.step, 3);
+  assert.equal(r.state.checklistPhotoFor, undefined);
+  const rec = await getRecord(as(db, A), { recordId: draftId });
+  assert.deepEqual((rec.evidence as Array<{ id: string }>).map((e) => e.id), [ph]);
+  const [{ n }] = await db.query<{ n: number }>('select count(*)::int as n from records');
+  assert.equal(n, 1);
+
+  r = await turn(db, A, 'Latch is good.', [{ call: [['answer_checklist_step', { result: 'pass' }]] }, { say: 'Step 4.' }]);
+  assert.doesNotMatch(r.seen[0].system, /Waiting for the photo/);
+  assert.deepEqual((toolOut(r.seen, 1) as { saved: { step: number; result: string } }).saved, { step: 3, result: 'pass' });
+});
