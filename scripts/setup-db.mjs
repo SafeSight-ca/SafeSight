@@ -48,7 +48,7 @@ try {
     .map((f) => { const { $schema, ...d } = JSON.parse(readFileSync(join(root, 'config', dir, f), 'utf8')); return d; });
   for (const [dir, table, key, name] of [['workflows', 'workflow_definitions', 'workflow_type', 'workflow'], ['checklists', 'checklist_templates', 'checklist', 'checklist']]) {
     for (const d of files(dir)) {
-      const [same] = await sql.unsafe(`select definition = $1::jsonb as same from ${table} where ${key} = $2 and version = $3 limit 1`, [JSON.stringify(d), d[name], d.version]);
+      const [same] = await sql.unsafe(`select definition = $1::text::jsonb as same from ${table} where ${key} = $2 and version = $3 limit 1`, [JSON.stringify(d), d[name], d.version]);
       if (same && !same.same) console.log(`  NOTE  ${dir}/${d[name]}.json v${d.version} differs from v${d.version} in the database (made in the dashboard?). Raise "version" in the file to load it.`);
       const [{ v }] = await sql.unsafe(`select max(version) as v from ${table} where ${key} = $1`, [d[name]]);
       if (v > d.version) console.log(`  note  ${d[name]}: the dashboard has v${v}, the file is v${d.version}. Use "Download JSON" on the Setup page to update the file.`);
