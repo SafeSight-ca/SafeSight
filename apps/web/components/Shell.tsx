@@ -3,7 +3,7 @@ import { signOut } from '@/app/actions';
 import { NavLinks } from './NavLinks';
 import { ProjectSwitcher } from './ProjectSwitcher';
 
-/** Top bar with the four dashboard views. */
+/** Top bar: four sections, the assistant, Setup, the project menu and the person. */
 const ROLE_NAME: Record<string, string> = { worker: 'worker', reviewer: 'supervisor', assignee: 'contractor', admin: 'admin' };
 
 export function Shell({ projectId, projectName, userName, role, projects, children }: {
@@ -17,11 +17,11 @@ export function Shell({ projectId, projectName, userName, role, projects, childr
   return (
     <>
       <header className="topbar">
-        <Link href={`/p/${projectId}/review`} className="brand" aria-label="SafeSight home">
+        <Link href={`/p/${projectId}`} className="brand" aria-label="SafeSight home">
           {/* The wordmark is artwork: never retype it (brand guide). */}
           <img src="/brand/logo-horizontal-white.svg" alt="SafeSight" />
         </Link>
-        <NavLinks projectId={projectId} />
+        <NavLinks projectId={projectId} role={role} />
         <div className="who">
           <ProjectSwitcher current={projectId} projects={list} canCreate={canCreate && !!projects} />
           <Link href="/account" className="me" title="Your account"><span className="name">{userName}</span>{role ? <span className="role"> · {ROLE_NAME[role] ?? role}</span> : null}</Link>

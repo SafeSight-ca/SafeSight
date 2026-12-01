@@ -6,6 +6,7 @@ import { Empty, RecordCard } from '@/components/Bits';
 export const dynamic = 'force-dynamic';
 
 const VIEWS = { open: 'Open', closed: 'Closed', all: 'All' } as const;
+export const metadata = { title: 'Work' };
 
 export default async function ReviewQueue({ params, searchParams }: {
   params: Promise<{ projectId: string }>; searchParams: Promise<{ view?: string; location?: string; asset?: string }>;
@@ -28,15 +29,19 @@ export default async function ReviewQueue({ params, searchParams }: {
     <>
       <div className="page-head">
         <div>
-          <h1>Review queue</h1>
+          <h1>{view === 'open' ? (isReviewer ? 'To review' : 'My open records') : project.role === 'assignee' ? 'My records' : 'All records'}</h1>
           <p className="sub">
-            {isReviewer ? 'Issues from the field. Decide, assign, and verify repairs.' : 'The records you captured or were assigned.'}
+            {view === 'open'
+              ? (isReviewer ? 'Issues from the field. Decide, assign, and verify repairs.' : 'The records you captured or were assigned that are still open.')
+              : 'Every record, open and closed. Open one to see its photos and history, or download its PDF.'}
             {filtered && <> · Filtered by place. <Link href={`/p/${projectId}/review?view=${view}`}>Clear filter</Link></>}
           </p>
         </div>
-        <div className="tabs">
-          {Object.entries(VIEWS).map(([k, label]) => <Link key={k} href={qs(k)} className={k === view ? 'on' : undefined}>{label}</Link>)}
-        </div>
+        {view !== 'open' && (
+          <div className="tabs">
+            {(['all', 'closed'] as const).map((k) => <Link key={k} href={qs(k)} className={k === view ? 'on' : undefined}>{k === 'all' ? 'All' : 'Only closed'}</Link>)}
+          </div>
+        )}
       </div>
 
       {isReviewer && view !== 'closed' && (

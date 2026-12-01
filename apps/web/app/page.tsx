@@ -16,5 +16,5 @@ export default async function Home() {
       </main>
     );
   }
-  redirect(`/p/${me.projects[0].id}/review`);
+  redirect(`/p/${me.projects[0].id}`);
 }

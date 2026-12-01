@@ -4,6 +4,7 @@ import { listLocations } from '@/lib/services/places';
 import { openCounts } from '@/lib/services/dashboard';
 
 export const dynamic = 'force-dynamic';
+export const metadata = { title: 'Places' };
 
 interface Loc { id: string; parent_id: string | null; kind: string; name: string; qr_code: string | null }
 interface Asset { id: string; location_id: string; tag: string; type: string }
@@ -43,7 +44,7 @@ export default async function Places({ params }: { params: Promise<{ projectId: 
   return (
     <>
       <div className="page-head">
-        <div><h1>Locations</h1><p className="sub">Open issues by place and asset. Click to see the records.</p></div>
+        <div><h1>Places</h1><p className="sub">What is open in each place and on each item. Click to see the records. To add or change places, use Setup.</p></div>
       </div>
       <div className="card"><ul className="tree">{children(null).map((l) => <Node key={l.id} l={l} />)}</ul></div>
     </>

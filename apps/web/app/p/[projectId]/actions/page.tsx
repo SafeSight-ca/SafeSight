@@ -5,19 +5,21 @@ import { Time } from '@/components/Time';
 import { Empty, StatusPill } from '@/components/Bits';
 
 export const dynamic = 'force-dynamic';
+export const metadata = { title: 'Work' };
 
 export default async function ActionTracker({ params, searchParams }: { params: Promise<{ projectId: string }>; searchParams: Promise<{ status?: string }> }) {
   const { projectId } = await params;
   const status = ((await searchParams).status ?? 'open') as 'open' | 'completed' | 'all';
-  const { ctx } = await projectPage(projectId);
+  const { ctx, project } = await projectPage(projectId);
   const { actions } = await listActions(ctx, { projectId, status });
+  const mine = !(project.role === 'reviewer' || project.role === 'admin');
   const overdue = actions.filter((a) => a.overdue).length;
   return (
     <>
       <div className="page-head">
         <div>
-          <h1>Action tracker</h1>
-          <p className="sub">Assigned repair work. {status === 'open' && (overdue ? <strong style={{ color: 'var(--bad)' }}>{overdue} overdue.</strong> : 'Nothing overdue.')}</p>
+          <h1>{mine ? 'My work' : 'Open work'}</h1>
+          <p className="sub">{mine ? 'Repair jobs given to you.' : 'Repair jobs given to people, overdue first.'} {status === 'open' && (overdue ? <strong style={{ color: 'var(--bad)' }}>{overdue} overdue.</strong> : 'Nothing overdue.')}</p>
         </div>
         <div className="tabs">
           {(['open', 'completed', 'all'] as const).map((s) => <Link key={s} href={`?status=${s}`} className={s === status ? 'on' : undefined}>{s[0].toUpperCase() + s.slice(1)}</Link>)}
