@@ -2,11 +2,49 @@
   "name": "edge-already-open",
   "description": "The door already has an open item: still save the new one, and say there is another.",
   "turns": [
-    { "user": "Worker A", "says": "", "qr": "SS-LOC-L2-214",
-      "before": [{ "as": "Worker B", "create_draft": { "asset": "D214A", "description": "Closer arm scratched" } }] },
-    { "user": "Worker A", "says": "Door D214A.", "expect_state": { "asset": "D214A" } },
-    { "user": "Worker A", "says": "Capture this, the lockset is broken.", "attachments": ["photo"],
-      "expect_tools": ["capture_evidence", "draft_record"], "expect_reply_matches": ["(already|another|other|open)"],
-      "expect_state": { "record_asset": "D214A", "origin": "crew_identified" } }
+    {
+      "user": "Worker A",
+      "says": "",
+      "qr": "SS-LOC-L2-214",
+      "before": [
+        {
+          "as": "Worker B",
+          "create_draft": {
+            "asset": "D214A",
+            "description": "Closer arm scratched"
+          }
+        }
+      ]
+    },
+    {
+      "user": "Worker A",
+      "says": "Door D214A.",
+      "expect_state": {
+        "asset": "D214A"
+      }
+    },
+    {
+      "user": "Worker A",
+      "says": "Capture this, the lockset is broken.",
+      "attachments": [
+        "photo"
+      ],
+      "expect_tools": [
+        "capture_evidence",
+        "draft_record"
+      ],
+      "expect_reply_matches": [
+        "(already|another|other|open)"
+      ],
+      "expect_state": {
+        "record_asset": "D214A",
+        "origin": "crew_identified",
+        "record_has_photo": "yes",
+        "records": "2"
+      },
+      "expect_reply_not_contains": [
+        "take a photo"
+      ]
+    }
   ]
 }

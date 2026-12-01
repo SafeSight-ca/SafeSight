@@ -2,27 +2,128 @@
   "name": "demo-door-d214a",
   "description": "Door D214A: one door, two people, two visits. Acceptance test for the MVP.",
   "turns": [
-    { "user": "Worker A", "says": "I'm on Level 2, Room 214.",
-      "expect_tools": ["find_location"], "expect_no_tools": ["confirm_location"], "expect_reply_contains": ["214"],
-      "expect_state": { "pending_confirmation": "Room 214", "location": null } },
-    { "user": "Worker A", "says": "Yes.",
-      "expect_tools": ["confirm_location"], "expect_state": { "location": "Room 214" } },
-    { "user": "Worker A", "says": "Work on door D214A.",
-      "expect_tools": ["find_asset"], "expect_state": { "asset": "D214A" } },
-    { "user": "Worker A", "says": "Which closer is specified here?",
-      "expect_tools": ["search_documents"], "expect_reply_contains": ["Rev C", "Grade 1"], "expect_reply_not_contains": ["Rev B", "Grade 2"] },
-    { "user": "Worker A", "says": "Capture this. The closer is missing.", "attachments": ["photo"],
-      "expect_tools": ["capture_evidence", "draft_record"],
-      "expect_state": { "record_status": "draft", "origin": "crew_identified", "record_asset": "D214A", "location_source": "voice_confirmed" } },
-    { "user": "Worker B", "says": "I'm in Room 214.",
-      "before": [
-        { "as": "Supervisor", "event": "approve", "owner": "Door contractor", "instruction": "Install the closer per Rev C" },
-        { "as": "Door contractor", "event": "submit_repair", "photo": true },
-        { "as": "Supervisor", "event": "request_rework", "reason": "Closer arm not adjusted" }
+    {
+      "user": "Worker A",
+      "says": "I'm on Level 2, Room 214.",
+      "expect_tools": [
+        "find_location"
       ],
-      "expect_tools": ["find_location"], "expect_state": { "pending_confirmation": "Room 214" } },
-    { "user": "Worker B", "says": "Yes.", "expect_tools": ["confirm_location"], "expect_state": { "location": "Room 214" } },
-    { "user": "Worker B", "says": "What is still open here?",
-      "expect_tools": ["find_open_items"], "expect_reply_contains": ["D214A", "closer"] }
+      "expect_no_tools": [
+        "confirm_location"
+      ],
+      "expect_reply_contains": [
+        "214"
+      ],
+      "expect_state": {
+        "pending_confirmation": "Room 214",
+        "location": null
+      }
+    },
+    {
+      "user": "Worker A",
+      "says": "Yes.",
+      "expect_tools": [
+        "confirm_location"
+      ],
+      "expect_state": {
+        "location": "Room 214"
+      }
+    },
+    {
+      "user": "Worker A",
+      "says": "Work on door D214A.",
+      "expect_tools": [
+        "find_asset"
+      ],
+      "expect_state": {
+        "asset": "D214A"
+      }
+    },
+    {
+      "user": "Worker A",
+      "says": "Which closer is specified here?",
+      "expect_tools": [
+        "search_documents"
+      ],
+      "expect_reply_contains": [
+        "Rev C",
+        "Grade 1"
+      ],
+      "expect_reply_not_contains": [
+        "Rev B",
+        "Grade 2"
+      ]
+    },
+    {
+      "user": "Worker A",
+      "says": "Capture this. The closer is missing.",
+      "attachments": [
+        "photo"
+      ],
+      "expect_tools": [
+        "capture_evidence",
+        "draft_record"
+      ],
+      "expect_state": {
+        "record_status": "draft",
+        "origin": "crew_identified",
+        "record_asset": "D214A",
+        "location_source": "voice_confirmed",
+        "record_has_photo": "yes",
+        "records": "1"
+      },
+      "expect_reply_not_contains": [
+        "take a photo"
+      ]
+    },
+    {
+      "user": "Worker B",
+      "says": "I'm in Room 214.",
+      "before": [
+        {
+          "as": "Supervisor",
+          "event": "approve",
+          "owner": "Door contractor",
+          "instruction": "Install the closer per Rev C"
+        },
+        {
+          "as": "Door contractor",
+          "event": "submit_repair",
+          "photo": true
+        },
+        {
+          "as": "Supervisor",
+          "event": "request_rework",
+          "reason": "Closer arm not adjusted"
+        }
+      ],
+      "expect_tools": [
+        "find_location"
+      ],
+      "expect_state": {
+        "pending_confirmation": "Room 214"
+      }
+    },
+    {
+      "user": "Worker B",
+      "says": "Yes.",
+      "expect_tools": [
+        "confirm_location"
+      ],
+      "expect_state": {
+        "location": "Room 214"
+      }
+    },
+    {
+      "user": "Worker B",
+      "says": "What is still open here?",
+      "expect_tools": [
+        "find_open_items"
+      ],
+      "expect_reply_contains": [
+        "D214A",
+        "closer"
+      ]
+    }
   ]
 }

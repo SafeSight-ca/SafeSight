@@ -5,7 +5,7 @@
  *   npm run evals                       all scenarios, once
  *   npm run evals -- two-doors          only scenarios whose name contains "two-doors"
  *   npm run evals -- --repeat 3         each scenario 3 times (models are not deterministic)
- *   AGENT_MODEL=anthropic/claude-haiku-5.5 npm run evals    try another model
+ *   AGENT_MODEL=anthropic/claude-sonnet-5.5 npm run evals   try another model (default Haiku 5.5)
  *
  * Needs AI_GATEWAY_API_KEY in the .env file at the repo root.
  */
@@ -49,7 +49,7 @@ interface Turn {
   expect_reply_not_contains?: string[];
   /** Regular expressions (case-insensitive); each must match the reply. */
   expect_reply_matches?: string[];
-  expect_state?: Partial<Record<'location' | 'pending_confirmation' | 'asset' | 'location_source' | 'record_status' | 'origin' | 'record_asset', string | null>>;
+  expect_state?: Partial<Record<'location' | 'pending_confirmation' | 'asset' | 'location_source' | 'record_status' | 'origin' | 'record_asset' | 'record_has_photo' | 'records', string | null>>;
 }
 interface Scenario { name: string; description: string; turns: Turn[] }
 
@@ -93,7 +93,7 @@ async function setup(db: Db, s: Setup) {
   });
 }
 
-interface Result { scenario: string; run: number; turn: number; user: string; says: string; reply: string; tools: string[]; ms: number; failures: string[] }
+interface Result { scenario: string; run: number; turn: number; user: string; says: string; reply: string; tools: string[]; ms: number; failures: string[]; toolLog?: unknown[] }
 const results: Result[] = [];
 
 for (const sc of scenarios) {
@@ -139,13 +139,19 @@ for (const sc of scenarios) {
       const st = out.state;
       const rec = await lastRecord(db);
       const tagOf = (id?: string | null) => Object.entries(ASSETS).find(([, v]) => v === id)?.[0] ?? null;
+      const [photos] = rec ? await db.query<{ n: number }>(
+        `select count(*)::int as n from record_evidence re join evidence e on e.id = re.evidence_id
+          where re.record_id = $1 and re.unlinked_at is null and e.kind = 'photo'`, [rec.id]) : [{ n: 0 }];
+      const [{ n: records }] = await db.query<{ n: number }>('select count(*)::int as n from records');
       const have: Record<string, string | null> = {
         location: st.location?.name ?? null, pending_confirmation: st.pendingLocation?.name ?? null, asset: st.asset?.tag ?? null,
         location_source: rec?.location_source ?? null, record_status: rec?.work_status ?? null, origin: rec?.origin ?? null, record_asset: tagOf(rec?.asset_id),
+        record_has_photo: rec ? (photos.n > 0 ? 'yes' : 'no') : null, records: String(records),
       };
       for (const [k, v] of Object.entries(want)) if (have[k] !== v) failures.push(`${k} is ${have[k]}, expected ${v}`);
-      results.push({ scenario: sc.name, run, turn: i + 1, user: t.user, says: t.says, reply, tools: called, ms, failures });
-      console.log(`  ${failures.length ? 'x' : '✓'} ${t.user}: "${t.says}"  (${(ms / 1000).toFixed(1)} s)\n      tools: ${called.join(', ') || '-'}\n      reply: ${reply}`);
+      results.push({ scenario: sc.name, run, turn: i + 1, user: t.user, says: t.says, reply, tools: called, ms, failures, toolLog: out.toolCalls });
+      const toolText = out.toolCalls.map((c) => c.ok ? c.tool : `${c.tool}!${c.code}`).join(', ') || '-';
+      console.log(`  ${failures.length ? 'x' : '✓'} ${t.user}: "${t.says}"  (${(ms / 1000).toFixed(1)} s)\n      tools: ${toolText}\n      reply: ${reply}`);
       for (const f of failures) console.log(`      FAIL: ${f}`);
     }
 

@@ -8,8 +8,8 @@ import { loadSession, saveSession, type AgentState } from './session';
 import { situation } from './prompt';
 import { agentTools, type ToolCallLog } from './tools';
 
-/** Switch models without code changes (an AI Gateway id, e.g. anthropic/claude-haiku-5.5). */
-export const DEFAULT_AGENT_MODEL = 'anthropic/claude-sonnet-5.5';
+/** Haiku: fast enough for voice (about 2 s a turn) and 20x cheaper than Sonnet. Switch with AGENT_MODEL (an AI Gateway id). */
+export const DEFAULT_AGENT_MODEL = 'anthropic/claude-haiku-5.5';
 let modelOverride: LanguageModel | undefined;
 export function setAgentModelForTests(m: LanguageModel | undefined) { modelOverride = m; }
 const agentModel = (): LanguageModel => modelOverride ?? process.env.AGENT_MODEL ?? DEFAULT_AGENT_MODEL;

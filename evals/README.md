@@ -7,7 +7,7 @@ Test conversations with the REAL model. Run them after every change to the agent
 npm run evals                                   # all scenarios
 npm run evals -- edge-two-doors                 # one scenario (name contains)
 npm run evals -- --repeat 3                     # models vary: run each 3 times
-AGENT_MODEL=anthropic/claude-haiku-5.5 npm run evals   # another model
+AGENT_MODEL=anthropic/claude-sonnet-5.5 npm run evals  # another model (default: Haiku 5.5)
 ```
 
 Each run uses a fresh in-memory database with the demo data. Your Supabase is not touched.

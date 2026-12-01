@@ -11,7 +11,7 @@ import { createDraft, findOpenItems, relinkRecord, submitForReview, transitionRe
 import { getMyTasks } from '../services/tasks';
 import type { AgentState } from './session';
 
-export interface ToolCallLog { tool: string; input: unknown; ok: boolean; code?: string }
+export interface ToolCallLog { tool: string; input: unknown; ok: boolean; code?: string; detail?: string; ask?: string }
 
 export interface AgentToolsContext {
   /** The person's own context, but acting as the AI: History marks every change as the agent's. */
@@ -24,6 +24,22 @@ export interface AgentToolsContext {
   text: string;
   log: ToolCallLog[];
 }
+
+/** Per-turn working memory of the tools (not saved). */
+interface TurnScratch {
+  /** Tools run one at a time, in the order the model called them, even when it calls several at once. */
+  queue: Promise<unknown>;
+  /** Evidence collected this turn (so it is never collected twice). */
+  captured?: string[];
+  /** The model called capture_evidence itself this turn (the worker is recording something new). */
+  explicitCapture?: boolean;
+}
+const scratch = new WeakMap<AgentToolsContext, TurnScratch>();
+const scratchOf = (t: AgentToolsContext) => {
+  let s = scratch.get(t);
+  if (!s) scratch.set(t, (s = { queue: Promise.resolve() }));
+  return s;
+};
 
 type Ok = { ok: true } & Record<string, unknown>;
 type Fail = { ok: false; code: string; detail: string; ask?: string };
@@ -38,7 +54,7 @@ const fail = (code: string, detail: string, ask?: string): Fail => ({ ok: false,
 
 /** Runs one tool body, turning backend errors into answers the model can act on. */
 function guarded<I>(t: AgentToolsContext, name: string, fn: (input: I) => Promise<Ok | Fail>) {
-  return async (input: I): Promise<Ok | Fail> => {
+  const run = async (input: I): Promise<Ok | Fail> => {
     let out: Ok | Fail;
     try {
       out = await fn(input);
@@ -46,8 +62,15 @@ function guarded<I>(t: AgentToolsContext, name: string, fn: (input: I) => Promis
       if (!(e instanceof AppError)) throw e;
       out = fail(e.code, e.message);
     }
-    t.log.push({ tool: name, input, ok: out.ok, ...(out.ok ? {} : { code: out.code }) });
+    t.log.push({ tool: name, input, ok: out.ok, ...(out.ok ? {} : { code: out.code, detail: out.detail, ...(out.ask ? { ask: out.ask } : {}) }) });
     return out;
+  };
+  // All tools share the conversation state: never run two at once.
+  return (input: I): Promise<Ok | Fail> => {
+    const s = scratchOf(t);
+    const next = s.queue.then(() => run(input));
+    s.queue = next.catch(() => undefined);
+    return next;
   };
 }
 
@@ -114,31 +137,8 @@ export function agentTools(t: AgentToolsContext) {
       description: 'Save what the worker is capturing NOW: collects this turn\'s photo and voice note, and saves a typed note when there is no voice note. Always call this first when the worker wants to record something.',
       inputSchema: z.object({ note: z.string().optional().describe('What the worker said about it, in their words') }),
       execute: guarded(t, 'capture_evidence', async ({ note }: { note?: string }) => {
-        const ids: string[] = [];
-        // The phone saved these before this turn: check they are this person's, in this project.
-        for (const a of t.attachments) {
-          const e = await withActor(ctx.db, actorOf(ctx), (tx) =>
-            one<{ project_id: string; captured_by: string }>(tx, 'select project_id, captured_by from evidence where id = $1', [a.evidenceId]));
-          if (!e || e.project_id !== projectId || e.captured_by !== ctx.userId) return fail('NOT_FOUND', 'attached evidence not found');
-          ids.push(a.evidenceId);
-        }
-        const words = (note ?? t.text).trim();
-        if (!t.attachments.some((a) => a.kind === 'voice_note') && words) {
-          // Typed (text mode): keep the words as a note, like a voice note's transcript.
-          const { evidence } = await createEvidence(ctx, {
-            // With a photo, the same photo and words are the same note (a retried turn). Without one,
-            // the same words may be a new note on another record.
-            clientId: t.attachments.length
-              ? stableId('note', ctx.userId, words, ...t.attachments.map((a) => a.evidenceId))
-              : stableId('note', ctx.userId, words, String(state.recordId ?? ''), String(state.asset?.id ?? '')),
-            projectId, kind: 'voice_note', transcript: words,
-            locationId: state.location?.id, assetId: state.asset?.id,
-          });
-          ids.push((evidence as { id: string }).id);
-        }
-        if (!ids.length) return fail('INVALID', 'nothing to capture', 'What do you want me to note?');
-        state.evidenceIds = [...new Set([...(state.evidenceIds ?? []), ...ids])];
-        return { ok: true, saved: ids.length, photos: t.attachments.filter((a) => a.kind === 'photo').length };
+        scratchOf(t).explicitCapture = true;
+        return captureTurn(t, note);
       }),
     }),
 
@@ -174,6 +174,16 @@ export function agentTools(t: AgentToolsContext) {
         origin: z.enum(['crew_identified', 'ai_suggested_pending']),
       }),
       execute: guarded(t, 'draft_record', async ({ description, type, origin }: { description: string; type: string; origin: 'crew_identified' | 'ai_suggested_pending' }) => {
+        const sc = scratchOf(t);
+        // An answer about the draft already open in this conversation is a correction, not a new record.
+        if (state.recordId && !t.attachments.length && !sc.explicitCapture && !state.evidenceIds?.length) {
+          return fail('CONFLICT', 'a draft is already open in this conversation and nothing new was captured: change it with update_record (door: assetQuery, text: description)');
+        }
+        // Capture first, whatever order the model called the tools in: this turn's photo goes on this draft.
+        if (!sc.captured) {
+          const c = await captureTurn(t);
+          if (!c.ok && c.code !== 'INVALID') return c;
+        }
         const evidenceIds = state.evidenceIds ?? [];
         if (!state.location) {
           return fail('MISSING_FIELDS', 'no confirmed room: the evidence is saved, the draft waits for the room', 'Which room is this?');
@@ -275,6 +285,39 @@ export function agentTools(t: AgentToolsContext) {
       }),
     }),
   };
+}
+
+/** Collects this turn's photo and voice note (saved by the phone), or saves typed words as a note. Once per turn. */
+async function captureTurn(t: AgentToolsContext, note?: string): Promise<Ok | Fail> {
+  const { ctx, projectId, state } = t;
+  const sc = scratchOf(t);
+  if (sc.captured) return { ok: true, saved: sc.captured.length, note: 'already saved this turn' };
+  const ids: string[] = [];
+  // The phone saved these before this turn: check they are this person's, in this project.
+  for (const a of t.attachments) {
+    const e = await withActor(ctx.db, actorOf(ctx), (tx) =>
+      one<{ project_id: string; captured_by: string }>(tx, 'select project_id, captured_by from evidence where id = $1', [a.evidenceId]));
+    if (!e || e.project_id !== projectId || e.captured_by !== ctx.userId) return fail('NOT_FOUND', 'attached evidence not found');
+    ids.push(a.evidenceId);
+  }
+  const words = (note ?? t.text).trim();
+  if (!t.attachments.some((a) => a.kind === 'voice_note') && words) {
+    // Typed (text mode): keep the words as a note, like a voice note's transcript.
+    const { evidence } = await createEvidence(ctx, {
+      // With a photo, the same photo and words are the same note (a retried turn). Without one,
+      // the same words may be a new note on another record.
+      clientId: t.attachments.length
+        ? stableId('note', ctx.userId, words, ...t.attachments.map((a) => a.evidenceId))
+        : stableId('note', ctx.userId, words, String(state.recordId ?? ''), String(state.asset?.id ?? '')),
+      projectId, kind: 'voice_note', transcript: words,
+      locationId: state.location?.id, assetId: state.asset?.id,
+    });
+    ids.push((evidence as { id: string }).id);
+  }
+  if (!ids.length) return fail('INVALID', 'nothing to capture', 'What do you want me to note?');
+  sc.captured = ids;
+  state.evidenceIds = [...new Set([...(state.evidenceIds ?? []), ...ids])];
+  return { ok: true, saved: ids.length, photos: t.attachments.filter((a) => a.kind === 'photo').length };
 }
 
 /** The workflow's own question for the first missing field ("Which door is this?"). */

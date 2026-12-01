@@ -273,3 +273,48 @@ test('the tools the model sees are exactly the contract in packages/tools', asyn
   const names = Object.keys(agentTools({ ctx: as(db, IDS.workerA, 'ai'), projectId: P, state: {}, attachments: [], text: '', log: [] }));
   assert.deepEqual([...names].sort(), [...TOOL_NAMES].sort());
 });
+
+test('parallel tool calls in one step (as Haiku does): the draft still gets this turn\'s photo', async () => {
+  const db = await createTestDb();
+  const A = IDS.workerA;
+  await turn(db, A, '', [{ say: 'OK' }], { qrCode: 'SS-LOC-L2-214' });
+  await turn(db, A, 'door D214A', [{ call: [['find_asset', { query: 'D214A' }]] }, { say: 'D214A.' }]);
+  const ph = await photo(db);
+  const r = await turn(db, A, 'Capture this. The closer is missing.', [
+    { call: [['capture_evidence', {}], ['draft_record', { description: 'Door closer missing', origin: 'crew_identified' }]] },
+    { call: [['submit_for_review', {}]] },
+    { say: 'Saved and sent for review.' },
+  ], { attachments: [{ evidenceId: ph, kind: 'photo' }] });
+  assert.deepEqual(r.toolCalls.map((c) => [c.tool, c.ok]), [['capture_evidence', true], ['draft_record', true], ['submit_for_review', true]]);
+  const rec = await getRecord(as(db, A), { recordId: r.state.recordId! });
+  assert.deepEqual((rec.evidence as Array<{ kind: string }>).map((e) => e.kind).sort(), ['photo', 'voice_note']);
+  assert.deepEqual(r.state.evidenceIds ?? [], [], 'nothing left over for a later record');
+});
+
+test('draft_record even before capture_evidence keeps the photo; an answer about the open draft updates it, never a second draft', async () => {
+  const db = await createTestDb();
+  const A = IDS.workerA;
+  await turn(db, A, '', [{ say: 'OK' }], { qrCode: 'SS-LOC-L2-214' });
+  const ph = await photo(db);
+  let r = await turn(db, A, 'Capture this, the hinge is loose.', [
+    { call: [['draft_record', { description: 'Hinge loose', origin: 'crew_identified' }], ['capture_evidence', {}]] },
+    { say: 'Saved. Which door is it?' },
+  ], { attachments: [{ evidenceId: ph, kind: 'photo' }] });
+  const first = r.state.recordId!;
+  let rec = await getRecord(as(db, A), { recordId: first });
+  assert.ok((rec.evidence as Array<{ kind: string }>).some((e) => e.kind === 'photo'), 'the photo is on the draft');
+
+  // The model tries a second draft for the answer: refused, and told to update the open one.
+  r = await turn(db, A, "It's D214B.", [
+    { call: [['find_asset', { query: 'D214B' }]] },
+    { call: [['draft_record', { description: 'Hinge loose', origin: 'crew_identified' }]] },
+    { call: [['update_record', { assetQuery: 'D214B' }]] },
+    { say: 'D214B, updated.' },
+  ]);
+  assert.deepEqual(r.toolCalls.map((c) => [c.tool, c.ok, c.code]), [['find_asset', true, undefined], ['draft_record', false, 'CONFLICT'], ['update_record', true, undefined]]);
+  assert.equal(r.state.recordId, first);
+  const [{ n }] = await db.query<{ n: number }>('select count(*)::int as n from records');
+  assert.equal(n, 1);
+  rec = await getRecord(as(db, A), { recordId: first });
+  assert.equal((rec.record as { asset_id: string }).asset_id, IDS.d214b);
+});

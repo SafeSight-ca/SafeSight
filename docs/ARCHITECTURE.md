@@ -73,7 +73,7 @@ Whisper sometimes "hears" words in silence ("Thank you."); those are treated as 
    the state (confirmed room, active door, record being worked on, evidence not yet on a record).
    After 3 hours without a turn, a new conversation starts (a new visit).
 3. A QR scan confirms the room before the model runs (`location_source = qr_scanned`).
-4. The model (AI Gateway, `AGENT_MODEL`, default `anthropic/claude-sonnet-5.5`) gets the rules
+4. The model (AI Gateway, `AGENT_MODEL`, default `anthropic/claude-haiku-5.5`) gets the rules
    (`lib/agent/prompt.ts`) plus the facts of this turn, and calls the tools. Tools change the
    state; the model never sets it directly. Every tool goes through the services as `actorType: 'ai'`.
 5. The reply is spoken; it is also the display text when it fits a glance (40 characters).

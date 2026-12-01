@@ -2,10 +2,36 @@
   "name": "edge-ai-suggestion",
   "description": "The worker asks the agent to log what it thinks it sees: the record is marked as an AI suggestion.",
   "turns": [
-    { "user": "Worker A", "says": "", "qr": "SS-LOC-L2-214" },
-    { "user": "Worker A", "says": "Door D214B.", "expect_state": { "asset": "D214B" } },
-    { "user": "Worker A", "says": "I'm not sure anything is wrong. If you think the gap under the door looks too big, log it as your suggestion.", "attachments": ["photo"],
-      "expect_tools": ["capture_evidence", "draft_record"], "expect_reply_matches": ["suggest"],
-      "expect_state": { "origin": "ai_suggested_pending", "record_status": "draft" } }
+    {
+      "user": "Worker A",
+      "says": "",
+      "qr": "SS-LOC-L2-214"
+    },
+    {
+      "user": "Worker A",
+      "says": "Door D214B.",
+      "expect_state": {
+        "asset": "D214B"
+      }
+    },
+    {
+      "user": "Worker A",
+      "says": "I'm not sure anything is wrong. If you think the gap under the door looks too big, log it as your suggestion.",
+      "attachments": [
+        "photo"
+      ],
+      "expect_tools": [
+        "capture_evidence",
+        "draft_record"
+      ],
+      "expect_reply_matches": [
+        "suggest"
+      ],
+      "expect_state": {
+        "origin": "ai_suggested_pending",
+        "record_status": "draft",
+        "record_has_photo": "yes"
+      }
+    }
   ]
 }
