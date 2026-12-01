@@ -359,3 +359,11 @@ ul.items { padding-left: 8px; }
   .project-switch { max-width: 110px; }
 }
 .list .card .pill { flex: none; align-self: flex-start; }
+
+/* Safi, the assistant: used sparingly (Ask Safi button, the chat, "via Safi" in history). */
+.nav a.ask { gap: 7px; padding: 5px 14px 5px 6px; }
+.nav a.ask img { border-radius: 50%; display: block; }
+.bubble.agent.first { position: relative; margin-left: 38px; }
+.bubble.agent:not(.first) { margin-left: 38px; }
+.bubble .safi-face { position: absolute; left: -38px; top: 2px; border-radius: 50%; max-width: none; }
+.chat-empty img { width: 96px; height: 96px; }

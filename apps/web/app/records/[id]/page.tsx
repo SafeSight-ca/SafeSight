@@ -102,7 +102,7 @@ export default async function RecordPage({ params }: { params: Promise<{ id: str
                   <span className={`dot ${h.actor_type === 'ai' ? 'is-ai' : h.event.startsWith('decision:') ? 'is-decision' : h.event === 'status_changed' ? 'is-status' : ''}`} />
                   <div>
                     <div><strong>{historyLabel(h.event)}</strong> · {h.actor_type === 'system' && !h.by_user ? 'System' : name(h.by_user)}
-                      {h.actor_type === 'ai' && <span className="pill ai" style={{ marginLeft: 6 }}>AI</span>}
+                      {h.actor_type === 'ai' && <span className="pill ai" style={{ marginLeft: 6 }} title="Done by Safi, the AI assistant, for this person">via Safi</span>}
                       {' '}<span className="when"><Time value={h.at} /></span></div>
                     <HistoryDetail h={h} name={name} labels={data.statusLabels} />
                   </div>

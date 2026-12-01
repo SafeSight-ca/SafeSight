@@ -162,3 +162,13 @@ is left to do), **People**, **Places and items**, and **Checklists and record ty
   at least one supervisor or admin. Anyone can change their own password (click your name).
   Accounts are Supabase Auth users made with the service key (`lib/accounts.ts`); in local
   development without Supabase a stand-in keeps them in the database.
+
+## Safi (the assistant's name and face)
+
+The assistant is Safi, the SafeSight dragon (`01-Brand/Safi`, Character and Voice Guide: 80% trusted
+safety assistant, 20% mascot). To keep it from being overused, Safi appears in three places only:
+the **Ask Safi** button, the **chat** (a small face beside Safi's replies, a thinking face while it
+works, a wave on an empty chat), and **"via Safi"** in History for what Safi did for a person. Not in
+reports, labels, records or warnings. On the glasses Safi says its name only when asked or when it
+greets someone at the start of a visit; no jokes or emoji, and when someone may be in danger the
+action comes first, in plain words (`lib/agent/prompt.ts`). Images: `apps/web/public/safi/`.

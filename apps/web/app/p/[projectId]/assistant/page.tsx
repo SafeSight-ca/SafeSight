@@ -6,7 +6,7 @@ import { SESSION_IDLE_MINUTES, type AgentState } from '@/lib/agent/session';
 import { AssistantChat, type ChatLine } from '@/components/AssistantChat';
 
 export const dynamic = 'force-dynamic';
-export const metadata = { title: 'Assistant' };
+export const metadata = { title: 'Ask Safi' };
 
 type Msg = { role: string; content: unknown };
 
@@ -43,8 +43,8 @@ export default async function AssistantPage({ params }: { params: Promise<{ proj
     <>
       <div className="page-head">
         <div>
-          <h1>Assistant</h1>
-          <p className="sub">The same assistant as on the glasses. Type, talk, or add a photo.</p>
+          <h1>Ask Safi</h1>
+          <p className="sub">Safi is the SafeSight assistant, the same one as on the glasses. Type, talk, or add a photo. You and your supervisor make the decisions.</p>
         </div>
       </div>
       <AssistantChat projectId={projectId} rooms={rooms} initialLines={session ? linesOf(session.messages) : []} initialState={session?.state ?? {}} />

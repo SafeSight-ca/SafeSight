@@ -139,7 +139,7 @@ export function AssistantChat({ projectId, rooms, initialLines, initialState }: 
         <div className="context">
           <span className={`chip${state.location ? ' on' : ''}`}>{state.location ? state.location.name : 'No room yet'}</span>
           {state.pendingLocation && <span className="chip wait">Confirm: {state.pendingLocation.name}?</span>}
-          <span className={`chip${state.asset ? ' on' : ''}`}>{state.asset ? state.asset.tag : 'No door yet'}</span>
+          <span className={`chip${state.asset ? ' on' : ''}`}>{state.asset ? state.asset.tag : 'No item yet'}</span>
           {state.recordId && <Link className="chip link" href={`/records/${state.recordId}`}>Open the record →</Link>}
         </div>
         <div className="tools">
@@ -160,13 +160,14 @@ export function AssistantChat({ projectId, rooms, initialLines, initialState }: 
       <div className="chat" aria-live="polite">
         {lines.length === 0 && (
           <div className="chat-empty">
-            <img src="/brand/icon-black.svg" alt="" />
-            <strong>Try: “I&apos;m on Level 2, Room 214.”</strong>
-            <span>Then “Work on door D214A”, “Which closer is specified here?”, or add a photo and say “Capture this, the closer is missing.”</span>
+            <img src="/safi/hello-256.png" alt="Safi waving" width={96} height={96} />
+            <strong>Hey there, I&apos;m Safi. What would you like a second pair of eyes on today?</strong>
+            <span>Try “I&apos;m on Level 2, Room 214”, then “Work on door D214A”, “Which closer is specified here?”, or add a photo and say “Capture this, the closer is missing.”</span>
           </div>
         )}
         {lines.map((l, i) => (
-          <div key={i} className={`bubble ${l.who}${l.problem ? ' problem' : ''}`}>
+          <div key={i} className={`bubble ${l.who}${l.problem ? ' problem' : ''}${l.who === 'agent' && lines[i - 1]?.who !== 'agent' ? ' first' : ''}`}>
+            {l.who === 'agent' && lines[i - 1]?.who !== 'agent' && <img className="safi-face" src="/safi/avatar-64.png" alt="Safi" width={28} height={28} />}
             {l.photo && <img src={l.photo} alt="Photo sent" />}
             {l.heard && <span className="hint">Heard: </span>}
             {l.text && <span>{l.text}</span>}
@@ -175,7 +176,7 @@ export function AssistantChat({ projectId, rooms, initialLines, initialState }: 
             )}
           </div>
         ))}
-        {busy && <div className="bubble agent busy">{busy}</div>}
+        {busy && <div className="bubble agent busy first"><img className="safi-face" src="/safi/thinking-128.png" alt="Safi is thinking" width={28} height={28} />{busy}</div>}
         <div ref={end} />
       </div>
 
@@ -191,7 +192,7 @@ export function AssistantChat({ projectId, rooms, initialLines, initialState }: 
           <button type="button" className="secondary icon" title="Add a photo" aria-label="Add a photo" disabled={!!busy || recording} onClick={() => fileInput.current?.click()}>
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M4 8h3l2-3h6l2 3h3v11H4z" /><circle cx="12" cy="13" r="3.5" /></svg>
           </button>
-          <input className="composer-text" value={text} onChange={(e) => setText(e.target.value)} placeholder={recording ? 'Listening… click the button again when you are done' : 'Type a message'} disabled={recording || !!busy} />
+          <input className="composer-text" value={text} onChange={(e) => setText(e.target.value)} placeholder={recording ? 'Listening… click the button again when you are done' : 'Message Safi'} disabled={recording || !!busy} />
           <button type="button" className={recording ? 'cta icon' : 'secondary icon'} title={recording ? 'Done talking' : 'Talk'} aria-label={recording ? 'Done talking' : 'Talk'} disabled={!!busy} onClick={() => void toggleMic()}>
             {recording
               ? <svg width="20" height="20" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" /></svg>

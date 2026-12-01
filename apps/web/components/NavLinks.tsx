@@ -19,7 +19,7 @@ export function NavLinks({ projectId, role }: { projectId: string; role?: string
       <nav className={`nav${open ? ' open' : ''}`}>
         {sections.map((s) => <Link key={s.key} href={base + s.href} className={s.owns(path) ? 'active' : undefined}>{s.label}</Link>)}
         <span className="nav-right">
-          <Link href={`${base}/assistant`} className={`ask${path.endsWith('/assistant') ? ' active' : ''}`}>Ask assistant</Link>
+          <Link href={`${base}/assistant`} className={`ask${path.endsWith('/assistant') ? ' active' : ''}`}><img src="/safi/avatar-64.png" alt="" width={22} height={22} />Ask Safi</Link>
           {setup && <Link href={`${base}/setup`} className={`gear${path.startsWith(`${base}/setup`) ? ' active' : ''}`} title="Setup" aria-label="Setup">⚙<span className="gear-label"> Setup</span></Link>}
         </span>
       </nav>
