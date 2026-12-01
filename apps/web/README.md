@@ -89,6 +89,8 @@ Open http://localhost:3000 (or the Vercel URL) and sign in with a demo user from
 | `/p/<project>/actions` | Action tracker: assigned work, overdue first |
 | `/p/<project>/places` | Location tree with open counts; click to filter the queue |
 | `/p/<project>/shift` | Shift summary: everything that happened in the last 12 h / 24 h / 3 / 7 days |
+| `/p/<project>/documents` | Project documents and revisions. Reviewers upload PDFs or text; a new revision supersedes the old one for search |
+| `/p/<project>/assistant` | Talk to the same agent as the glasses: type, record your voice, add a photo, or pick a room code |
 
 The decision forms come from the workflow file: each event shows only the inputs it `requires`
 (reason, instruction, person, due date). Steps that need a new photo from the field (submit repair,

@@ -33,4 +33,4 @@ spec: the glasses come early because they are the part with the most unknowns.
 - [ ] Which records workers may file directly; how an urgent hazard reaches a supervisor at once.
 - [ ] Photo and voice-note retention period.
 - [ ] Embedding model (the schema assumes 1536 dimensions). Search is full-text until this is chosen.
-- [ ] Document upload and chunking (today documents are loaded by SQL, like the seed). Needed before real project documents.
+- [x] Document upload and chunking: dashboard upload (PDF, text), one passage per door, new revision supersedes the old one (2026-12-01). Scanned PDFs (no text) are refused until text recognition is added.

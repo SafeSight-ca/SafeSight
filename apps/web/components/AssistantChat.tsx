@@ -1,0 +1,205 @@
+'use client';
+
+import Link from 'next/link';
+import { useEffect, useRef, useState } from 'react';
+import { prepareUpload, saveEvidence, sendTurn } from '@/app/p/[projectId]/assistant/actions';
+import type { AgentState } from '@/lib/agent/session';
+
+export interface ChatLine {
+  who: 'you' | 'agent';
+  text: string;
+  photo?: string;
+  heard?: boolean;
+  tools?: { tool: string; ok: boolean; code?: string }[];
+  problem?: boolean;
+}
+
+const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/heic'];
+const TOOL_WORDS: Record<string, string> = {
+  find_location: 'found the room', confirm_location: 'confirmed the room', find_asset: 'found the door',
+  capture_evidence: 'saved the photo and note', search_documents: 'searched the documents', find_open_items: 'checked open items',
+  draft_record: 'made a draft', update_record: 'updated the draft', request_evidence: 'asked for a photo',
+  submit_for_review: 'sent for review', get_my_tasks: 'checked your tasks', send_requested_photo: 'sent the requested photo',
+};
+
+/** Puts a file in storage the same way the phone does: signed URL, then a plain PUT. Capture first. */
+async function upload(projectId: string, blob: Blob, contentType: string, kind: 'photo' | 'voice_note'): Promise<string> {
+  const prep = await prepareUpload(projectId, contentType);
+  if (!prep.ok) throw new Error(prep.message);
+  const put = await fetch(prep.uploadUrl, { method: 'PUT', headers: { 'content-type': contentType, 'x-upsert': 'false' }, body: blob });
+  if (!put.ok) throw new Error(`upload failed (${put.status})`);
+  const saved = await saveEvidence({ projectId, clientId: prep.clientId, fileRef: prep.fileRef, contentType, kind });
+  if (!saved.ok) throw new Error(saved.message);
+  return saved.evidenceId;
+}
+
+export function AssistantChat({ projectId, rooms, initialLines, initialState }: {
+  projectId: string; rooms: { name: string; qr: string }[]; initialLines: ChatLine[]; initialState: AgentState;
+}) {
+  const [lines, setLines] = useState<ChatLine[]>(initialLines);
+  const [state, setState] = useState<AgentState>(initialState);
+  const [text, setText] = useState('');
+  const [photo, setPhoto] = useState<File | null>(null);
+  const [photoUrl, setPhotoUrl] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [recording, setRecording] = useState(false);
+  const [speakAloud, setSpeakAloud] = useState(false);
+  const [fresh, setFresh] = useState(false);
+  const recorder = useRef<MediaRecorder | null>(null);
+  const chunks = useRef<Blob[]>([]);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const end = useRef<HTMLDivElement>(null);
+
+  useEffect(() => { end.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }); }, [lines, busy]);
+  useEffect(() => () => { if (photoUrl) URL.revokeObjectURL(photoUrl); }, [photoUrl]);
+
+  function choosePhoto(f: File | null) {
+    if (photoUrl) URL.revokeObjectURL(photoUrl);
+    if (f && !PHOTO_TYPES.includes(f.type)) {
+      setLines((l) => [...l, { who: 'agent', text: 'Use a JPEG, PNG or HEIC photo.', problem: true }]);
+      f = null;
+    }
+    setPhoto(f);
+    setPhotoUrl(f ? URL.createObjectURL(f) : null);
+  }
+
+  async function turn(input: { text?: string; voice?: { blob: Blob; type: string }; qrCode?: string; label?: string }) {
+    const shownPhoto = photoUrl;
+    const youText = input.label ?? input.text ?? '';
+    setLines((l) => [...(fresh ? [] : l), ...(youText || shownPhoto ? [{ who: 'you' as const, text: youText, photo: shownPhoto ?? undefined }] : [])]);
+    setText('');
+    try {
+      let photoEvidenceId: string | undefined;
+      let voiceEvidenceId: string | undefined;
+      if (photo) {
+        setBusy('Saving the photo…');
+        photoEvidenceId = await upload(projectId, photo, photo.type, 'photo');
+        setPhoto(null); setPhotoUrl(null);
+      }
+      if (input.voice) {
+        setBusy('Saving what you said…');
+        voiceEvidenceId = await upload(projectId, input.voice.blob, input.voice.type, 'voice_note');
+      }
+      setBusy('Thinking…');
+      const out = await sendTurn({ projectId, text: input.text, photoEvidenceId, voiceEvidenceId, qrCode: input.qrCode, newSession: fresh || undefined });
+      setFresh(false);
+      if (!out.ok) {
+        setLines((l) => [...l, { who: 'agent', text: out.message, problem: true }]);
+        return;
+      }
+      setState(out.state);
+      setLines((l) => {
+        const next = [...l];
+        // A voice turn: show what speech-to-text heard as the worker's words.
+        if (out.transcript !== undefined) next.push({ who: 'you', text: out.transcript || '(nothing heard)', heard: true });
+        next.push({ who: 'agent', text: out.speak, tools: out.tools, problem: out.degraded });
+        return next;
+      });
+      if (speakAloud && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+        window.speechSynthesis.speak(new SpeechSynthesisUtterance(out.speak));
+      }
+    } catch (e) {
+      setLines((l) => [...l, { who: 'agent', text: (e as Error).message, problem: true }]);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function toggleMic() {
+    if (recording) {
+      recorder.current?.stop();
+      setRecording(false);
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const type = ['audio/webm', 'audio/mp4'].find((t) => MediaRecorder.isTypeSupported(t));
+      const rec = new MediaRecorder(stream, type ? { mimeType: type } : undefined);
+      chunks.current = [];
+      rec.ondataavailable = (e) => { if (e.data.size) chunks.current.push(e.data); };
+      rec.onstop = () => {
+        stream.getTracks().forEach((t) => t.stop());
+        const mime = (rec.mimeType || type || 'audio/webm').split(';')[0];
+        void turn({ voice: { blob: new Blob(chunks.current, { type: mime }), type: mime } });
+      };
+      recorder.current = rec;
+      rec.start();
+      setRecording(true);
+    } catch {
+      setLines((l) => [...l, { who: 'agent', text: 'The browser could not use the microphone. Allow it in the address bar, or type instead.', problem: true }]);
+    }
+  }
+
+  const canSend = !busy && !recording && (text.trim() !== '' || photo !== null);
+
+  return (
+    <div className="assistant">
+      <div className="assistant-bar">
+        <div className="context">
+          <span className={`chip${state.location ? ' on' : ''}`}>{state.location ? state.location.name : 'No room yet'}</span>
+          {state.pendingLocation && <span className="chip wait">Confirm: {state.pendingLocation.name}?</span>}
+          <span className={`chip${state.asset ? ' on' : ''}`}>{state.asset ? state.asset.tag : 'No door yet'}</span>
+          {state.recordId && <Link className="chip link" href={`/records/${state.recordId}`}>Open the record →</Link>}
+        </div>
+        <div className="tools">
+          {rooms.length > 0 && (
+            <select aria-label="Scan a room code" value="" disabled={!!busy} onChange={(e) => {
+              const r = rooms.find((x) => x.qr === e.target.value);
+              if (r) void turn({ qrCode: r.qr, label: `(scanned the code of ${r.name})` });
+            }}>
+              <option value="">Scan a room code…</option>
+              {rooms.map((r) => <option key={r.qr} value={r.qr}>{r.name}</option>)}
+            </select>
+          )}
+          <label className="toggle"><input type="checkbox" checked={speakAloud} onChange={(e) => setSpeakAloud(e.target.checked)} /> Read replies aloud</label>
+          <button type="button" className="secondary small" disabled={!!busy} onClick={() => { setFresh(true); setLines([]); setState({}); }}>New conversation</button>
+        </div>
+      </div>
+
+      <div className="chat" aria-live="polite">
+        {lines.length === 0 && (
+          <div className="chat-empty">
+            <img src="/brand/icon-black.svg" alt="" />
+            <strong>Try: “I&apos;m on Level 2, Room 214.”</strong>
+            <span>Then “Work on door D214A”, “Which closer is specified here?”, or add a photo and say “Capture this, the closer is missing.”</span>
+          </div>
+        )}
+        {lines.map((l, i) => (
+          <div key={i} className={`bubble ${l.who}${l.problem ? ' problem' : ''}`}>
+            {l.photo && <img src={l.photo} alt="Photo sent" />}
+            {l.heard && <span className="hint">Heard: </span>}
+            {l.text && <span>{l.text}</span>}
+            {l.tools && l.tools.length > 0 && (
+              <span className="did">{l.tools.map((t) => `${TOOL_WORDS[t.tool] ?? t.tool}${t.ok ? '' : ` (${t.code?.toLowerCase().replace(/_/g, ' ') ?? 'refused'})`}`).join(' · ')}</span>
+            )}
+          </div>
+        ))}
+        {busy && <div className="bubble agent busy">{busy}</div>}
+        <div ref={end} />
+      </div>
+
+      <form className="composer" onSubmit={(e) => { e.preventDefault(); if (canSend) void turn({ text: text.trim() }); }}>
+        {photoUrl && (
+          <div className="pending-photo">
+            <img src={photoUrl} alt="Photo to send" />
+            <button type="button" className="secondary small" onClick={() => choosePhoto(null)}>Remove</button>
+          </div>
+        )}
+        <div className="composer-row">
+          <input ref={fileInput} type="file" accept="image/jpeg,image/png,image/heic" capture="environment" hidden onChange={(e) => choosePhoto(e.target.files?.[0] ?? null)} />
+          <button type="button" className="secondary icon" title="Add a photo" aria-label="Add a photo" disabled={!!busy || recording} onClick={() => fileInput.current?.click()}>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M4 8h3l2-3h6l2 3h3v11H4z" /><circle cx="12" cy="13" r="3.5" /></svg>
+          </button>
+          <input className="composer-text" value={text} onChange={(e) => setText(e.target.value)} placeholder={recording ? 'Listening… click the button again when you are done' : 'Type a message'} disabled={recording || !!busy} />
+          <button type="button" className={recording ? 'cta icon' : 'secondary icon'} title={recording ? 'Done talking' : 'Talk'} aria-label={recording ? 'Done talking' : 'Talk'} disabled={!!busy} onClick={() => void toggleMic()}>
+            {recording
+              ? <svg width="20" height="20" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" /></svg>
+              : <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg>}
+          </button>
+          <button type="submit" className="primary" disabled={!canSend}>Send</button>
+        </div>
+      </form>
+    </div>
+  );
+}
