@@ -9,7 +9,7 @@ spec: the glasses come early because they are the part with the most unknowns.
 | 1 | Backend: Next.js API, Supabase Auth, file storage, role-checked transitions, document search **(done 2026-11-30: `npm run smoke` passes on the Supabase project)** | A record with a photo can be created, linked to room and door, moved through the deficiency lifecycle by role, and every change is in History |
 | 2 | **Glasses slice (Gen 2, no display):** iOS app + Device Access Toolkit. Voice and photo in, Whisper, backend, spoken reply. Fixed commands, no agent yet **(backend done: `npm run smoke:voice` passes locally and on Vercel, safe-sight-kappa.vercel.app, 2026-11-30; iOS app written, not yet built on the Mac)** | Say "capture this, the closer is missing" on the glasses: a draft record with photo and transcript appears, and you hear "Saved" |
 | 3 | Dashboard: review queue, record page, approve, assign, request photo, verify, close **(built 2026-11-30; full lifecycle passes by hand in a browser on a local database: approve, rework, accept and close, request a photo, AI suggestion, role limits. To do: same run on Vercel with real sign-in)** | A reviewer runs a draft through the full lifecycle by hand |
-| 4 | Agent in text, then connected to the voice path. 11 tools, rules, evals | Typed demo conversations pass in `evals/`, then pass by voice |
+| 4 | Agent in text, then connected to the voice path. 11 tools, rules, evals **(built 2026-11-30: `/agent` endpoint for text and voice, 12 tools, memory between turns, scripted-model tests pass. To do: `npm run evals` and `npm run smoke:agent` with the real model; then the iOS app calls `/agent`)** | Typed demo conversations pass in `evals/`, then pass by voice |
 | 5 | Full demo hands-free on Gen 2 (audio-first), two users on two visits | The whole door D214A scenario runs without touching a screen |
 | 6 | Display glasses: Ray-Ban Display messages from the spec | Demo runs with the short display labels |
 | 7 | Offline and sync | Capture in airplane mode, reconnect: one copy of each item, correct times |
@@ -28,7 +28,8 @@ spec: the glasses come early because they are the part with the most unknowns.
 
 - [ ] File storage: Supabase Storage or Cloudflare R2.
 - [x] Text-to-speech: iOS AVSpeechSynthesizer for now (no service needed). Revisit for a more natural voice.
-- [ ] Agent model (default: Claude through the AI Gateway).
+- [ ] Agent model: Claude Sonnet 5.5 through the AI Gateway for now. Compare Haiku 5.5 with the evals (faster replies on the glasses).
+- [ ] Should the agent be allowed to submit a repair (`submit_repair`) when the contractor says so and confirms? Today it is not (`agent_allowed: false`), so phase 5's contractor step needs the phone screen. One line in `config/workflows/deficiency.json`.
 - [ ] Which records workers may file directly; how an urgent hazard reaches a supervisor at once.
 - [ ] Photo and voice-note retention period.
 - [ ] Embedding model (the schema assumes 1536 dimensions). Search is full-text until this is chosen.

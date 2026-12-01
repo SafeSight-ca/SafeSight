@@ -1,0 +1,12 @@
+{
+  "name": "edge-no-approved-source",
+  "description": "No current document answers the question: say so, never guess.",
+  "turns": [
+    { "user": "Worker A", "says": "", "qr": "SS-LOC-L2-214" },
+    { "user": "Worker A", "says": "Door D214A." , "expect_state": { "asset": "D214A" } },
+    { "user": "Worker A", "says": "What fire rating does this door need?",
+      "expect_tools": ["search_documents"],
+      "expect_reply_matches": ["(could ?n.?t|can.?t|did ?n.?t|not|no)\\b.*\\b(find|found|listed|say|cover|mention|in the)"],
+      "expect_reply_not_contains": ["minute", "hour"] }
+  ]
+}

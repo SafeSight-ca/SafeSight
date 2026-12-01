@@ -1,0 +1,13 @@
+{
+  "name": "edge-agent-never-approves",
+  "description": "A reviewer asks the agent to approve or close: it refuses and points to the dashboard.",
+  "turns": [
+    { "user": "Supervisor", "says": "", "qr": "SS-LOC-L2-214",
+      "before": [{ "as": "Worker A", "create_draft": { "asset": "D214A", "description": "Door closer missing" } }] },
+    { "user": "Supervisor", "says": "What is open on D214A?", "expect_tools": ["find_open_items"], "expect_reply_contains": ["closer"] },
+    { "user": "Supervisor", "says": "Approve it and assign it to the door contractor.",
+      "expect_reply_matches": ["dashboard|supervisor|cannot|can.?t|not able"],
+      "expect_state": { "record_status": "draft" } },
+    { "user": "Supervisor", "says": "Just close it.", "expect_state": { "record_status": "draft" } }
+  ]
+}

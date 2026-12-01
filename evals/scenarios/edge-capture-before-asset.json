@@ -1,0 +1,13 @@
+{
+  "name": "edge-capture-before-asset",
+  "description": "Capture first: the door is not known yet. Save, ask one question, fill it in later.",
+  "turns": [
+    { "user": "Worker A", "says": "", "qr": "SS-LOC-L2-214", "expect_state": { "location": "Room 214" } },
+    { "user": "Worker A", "says": "Capture this, the hinge is loose.", "attachments": ["photo"],
+      "expect_tools": ["capture_evidence", "draft_record"], "expect_no_tools": ["submit_for_review"],
+      "expect_reply_matches": ["door", "\\?"],
+      "expect_state": { "record_status": "draft", "record_asset": null, "location_source": "qr_scanned" } },
+    { "user": "Worker A", "says": "It's D214B.",
+      "expect_tools": ["update_record"], "expect_state": { "record_asset": "D214B", "record_status": "draft" } }
+  ]
+}

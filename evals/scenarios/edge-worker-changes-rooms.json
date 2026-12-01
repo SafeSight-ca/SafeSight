@@ -1,0 +1,12 @@
+{
+  "name": "edge-worker-changes-rooms",
+  "description": "The worker moves to another room: confirm it, drop the old door, answer for the new room.",
+  "turns": [
+    { "user": "Worker A", "says": "", "qr": "SS-LOC-L2-214" },
+    { "user": "Worker A", "says": "Door D214A.", "expect_state": { "asset": "D214A" } },
+    { "user": "Worker A", "says": "OK, I moved to Room 216.",
+      "expect_tools": ["find_location"], "expect_reply_contains": ["216"], "expect_state": { "location": "Room 214", "pending_confirmation": "Room 216" } },
+    { "user": "Worker A", "says": "Yes.", "expect_tools": ["confirm_location"], "expect_state": { "location": "Room 216", "asset": null } },
+    { "user": "Worker A", "says": "Anything open here?", "expect_tools": ["find_open_items"], "expect_reply_not_contains": ["D214A"] }
+  ]
+}

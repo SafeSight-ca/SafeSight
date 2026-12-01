@@ -63,3 +63,25 @@ tools in `packages/tools`. Dashboard (Next.js) uses the same backend.
 5. The reply `{speak, display}` is spoken on the glasses and shown on the phone.
 
 Whisper sometimes "hears" words in silence ("Thank you."); those are treated as nothing said.
+
+## Agent turn (phase 4)
+
+`POST /api/projects/:p/agent` with typed `text`, or with the glasses' `voiceEvidenceId` (+ photo, QR).
+
+1. Photo and voice note are already saved (capture first). The voice note is transcribed once.
+2. The conversation for this person and project is loaded from `agent_sessions`: the messages and
+   the state (confirmed room, active door, record being worked on, evidence not yet on a record).
+   After 3 hours without a turn, a new conversation starts (a new visit).
+3. A QR scan confirms the room before the model runs (`location_source = qr_scanned`).
+4. The model (AI Gateway, `AGENT_MODEL`, default `anthropic/claude-sonnet-5.5`) gets the rules
+   (`lib/agent/prompt.ts`) plus the facts of this turn, and calls the tools. Tools change the
+   state; the model never sets it directly. Every tool goes through the services as `actorType: 'ai'`.
+5. The reply is spoken; it is also the display text when it fits a glance (40 characters).
+6. If the model fails, the evidence is still saved and the reply says so (`degraded: true`).
+
+What the model cannot do, whatever it says: run an event the workflow does not mark
+`agent_allowed` (approve, dismiss, assign, request a photo, accept or close), accept its own
+suggestion, confirm a room the worker was not asked about, or put a record on a door in another room.
+These are enforced in the tools and the services, and tested with a scripted model
+(`apps/web/test/agent.test.ts`). How well the real model follows the conversation rules is
+measured by the evals (`npm run evals`).

@@ -1,0 +1,287 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { tool } from 'ai';
+import { z } from 'zod';
+import { one, withActor } from '../db';
+import { actorOf, type Ctx } from '../context';
+import { AppError } from '../errors';
+import { findAssets, findLocations } from '../services/places';
+import { createEvidence } from '../services/evidence';
+import { searchDocuments } from '../services/documents';
+import { createDraft, findOpenItems, relinkRecord, submitForReview, transitionRecord, updateRecord } from '../services/records';
+import { getMyTasks } from '../services/tasks';
+import type { AgentState } from './session';
+
+export interface ToolCallLog { tool: string; input: unknown; ok: boolean; code?: string }
+
+export interface AgentToolsContext {
+  /** The person's own context, but acting as the AI: History marks every change as the agent's. */
+  ctx: Ctx;
+  projectId: string;
+  state: AgentState;
+  /** Evidence saved by the phone for this turn (capture first). */
+  attachments: { evidenceId: string; kind: 'photo' | 'voice_note' }[];
+  /** The words of this turn (typed, or the voice note's transcript). */
+  text: string;
+  log: ToolCallLog[];
+}
+
+type Ok = { ok: true } & Record<string, unknown>;
+type Fail = { ok: false; code: string; detail: string; ask?: string };
+
+/** Same input -> same id, so a retried turn never makes a second record. */
+function stableId(...parts: string[]): string {
+  const h = createHash('sha256').update(parts.join('|')).digest('hex');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
+
+const fail = (code: string, detail: string, ask?: string): Fail => ({ ok: false, code, detail, ...(ask ? { ask } : {}) });
+
+/** Runs one tool body, turning backend errors into answers the model can act on. */
+function guarded<I>(t: AgentToolsContext, name: string, fn: (input: I) => Promise<Ok | Fail>) {
+  return async (input: I): Promise<Ok | Fail> => {
+    let out: Ok | Fail;
+    try {
+      out = await fn(input);
+    } catch (e) {
+      if (!(e instanceof AppError)) throw e;
+      out = fail(e.code, e.message);
+    }
+    t.log.push({ tool: name, input, ok: out.ok, ...(out.ok ? {} : { code: out.code }) });
+    return out;
+  };
+}
+
+export function agentTools(t: AgentToolsContext) {
+  const { ctx, projectId, state } = t;
+
+  return {
+    find_location: tool({
+      description: 'Find a room or area from what the worker said (or a QR value). Then ask the worker to confirm it.',
+      inputSchema: z.object({ query: z.string().describe('What the worker said, e.g. "Level 2, Room 214"') }),
+      execute: guarded(t, 'find_location', async ({ query }: { query: string }) => {
+        const { matches } = await findLocations(ctx, { projectId, query });
+        if (!matches.length) return fail('NOT_FOUND', `no place matches "${query}"`, 'Which room are you in?');
+        if (matches.length > 1) {
+          delete state.pendingLocation;
+          return fail('AMBIGUOUS', 'several places match', `Which one: ${matches.slice(0, 3).map((m) => m.path).join(', or ')}?`);
+        }
+        const m = matches[0];
+        state.pendingLocation = { id: m.id, name: m.name, path: m.path };
+        return { ok: true, match: { id: m.id, name: m.name, path: m.path }, next: `Ask the worker to confirm: "${m.name}, ${m.path.split(' / ').slice(-2, -1)[0] ?? ''}, right?"` };
+      }),
+    }),
+
+    confirm_location: tool({
+      description: 'Make a place the active room, ONLY after the worker said yes to it.',
+      inputSchema: z.object({ locationId: z.string().optional().describe('Leave out to confirm the place waiting for confirmation') }),
+      execute: guarded(t, 'confirm_location', async ({ locationId }: { locationId?: string }) => {
+        const id = locationId ?? state.pendingLocation?.id;
+        if (!id) return fail('INVALID', 'no place is waiting for confirmation', 'Which room are you in?');
+        if (state.pendingLocation?.id !== id) return fail('INVALID', 'confirm only the place you asked the worker about');
+        const p = state.pendingLocation;
+        state.location = { id: p.id, name: p.name, path: p.path, source: 'voice_confirmed' };
+        delete state.pendingLocation;
+        if (state.asset) {
+          const a = await withActor(ctx.db, actorOf(ctx), (tx) => one<{ location_id: string }>(tx, 'select location_id from assets where id = $1', [state.asset!.id]));
+          if (a?.location_id !== p.id) delete state.asset;
+        }
+        return { ok: true, active: { name: p.name, path: p.path } };
+      }),
+    }),
+
+    find_asset: tool({
+      description: 'Find a door or piece of equipment by its tag or what the worker said. A single match in the confirmed room becomes the active asset.',
+      inputSchema: z.object({ query: z.string().describe('e.g. "door D214A"') }),
+      execute: guarded(t, 'find_asset', async ({ query }: { query: string }) => {
+        const { matches } = await findAssets(ctx, { projectId, query, locationId: state.location?.id });
+        if (!matches.length) return fail('NOT_FOUND', `nothing matches "${query}"`, 'Which door is it? Say the tag on the frame.');
+        const here = matches.filter((m) => m.in_location);
+        if (here.length === 1) {
+          const a = here[0];
+          state.asset = { id: a.id, tag: a.tag, type: a.type };
+          return { ok: true, active: { tag: a.tag, type: a.type, where: a.location_path } };
+        }
+        if (here.length > 1) return fail('AMBIGUOUS', 'several match in this room', `Which one: ${here.slice(0, 3).map((m) => m.tag).join(', or ')}?`);
+        if (!state.location) {
+          return fail('INVALID', 'no confirmed room yet', `${matches[0].tag} is in ${matches[0].location_path}. Are you there?`);
+        }
+        return fail('CONFLICT', `${matches.map((m) => `${m.tag} is in ${m.location_path}`).join('; ')}, not in ${state.location.name}`,
+          `${matches[0].tag} is in ${matches[0].location_path.split(' / ').pop()}, not ${state.location.name}. Did you change rooms?`);
+      }),
+    }),
+
+    capture_evidence: tool({
+      description: 'Save what the worker is capturing NOW: collects this turn\'s photo and voice note, and saves a typed note when there is no voice note. Always call this first when the worker wants to record something.',
+      inputSchema: z.object({ note: z.string().optional().describe('What the worker said about it, in their words') }),
+      execute: guarded(t, 'capture_evidence', async ({ note }: { note?: string }) => {
+        const ids: string[] = [];
+        // The phone saved these before this turn: check they are this person's, in this project.
+        for (const a of t.attachments) {
+          const e = await withActor(ctx.db, actorOf(ctx), (tx) =>
+            one<{ project_id: string; captured_by: string }>(tx, 'select project_id, captured_by from evidence where id = $1', [a.evidenceId]));
+          if (!e || e.project_id !== projectId || e.captured_by !== ctx.userId) return fail('NOT_FOUND', 'attached evidence not found');
+          ids.push(a.evidenceId);
+        }
+        const words = (note ?? t.text).trim();
+        if (!t.attachments.some((a) => a.kind === 'voice_note') && words) {
+          // Typed (text mode): keep the words as a note, like a voice note's transcript.
+          const { evidence } = await createEvidence(ctx, {
+            // With a photo, the same photo and words are the same note (a retried turn). Without one,
+            // the same words may be a new note on another record.
+            clientId: t.attachments.length
+              ? stableId('note', ctx.userId, words, ...t.attachments.map((a) => a.evidenceId))
+              : stableId('note', ctx.userId, words, String(state.recordId ?? ''), String(state.asset?.id ?? '')),
+            projectId, kind: 'voice_note', transcript: words,
+            locationId: state.location?.id, assetId: state.asset?.id,
+          });
+          ids.push((evidence as { id: string }).id);
+        }
+        if (!ids.length) return fail('INVALID', 'nothing to capture', 'What do you want me to note?');
+        state.evidenceIds = [...new Set([...(state.evidenceIds ?? []), ...ids])];
+        return { ok: true, saved: ids.length, photos: t.attachments.filter((a) => a.kind === 'photo').length };
+      }),
+    }),
+
+    search_documents: tool({
+      description: 'Search the CURRENT project documents (specs, schedules). Returns passages with title and revision. Answer only from these.',
+      inputSchema: z.object({ question: z.string() }),
+      execute: guarded(t, 'search_documents', async ({ question }: { question: string }) => {
+        const { passages } = await searchDocuments(ctx, { projectId, question, locationId: state.location?.id, assetId: state.asset?.id });
+        if (!passages.length) return fail('NO_APPROVED_SOURCE', 'no current document answers this');
+        return { ok: true, passages: passages.map((p) => ({ title: p.title, revision: p.revision, text: p.content })) };
+      }),
+    }),
+
+    find_open_items: tool({
+      description: 'Open records (not closed or dismissed) for the active door, or else the confirmed room.',
+      inputSchema: z.object({ scope: z.enum(['door', 'room']).optional().describe('Default: door if one is active, else room') }),
+      execute: guarded(t, 'find_open_items', async ({ scope }: { scope?: 'door' | 'room' }) => {
+        const useDoor = scope ? scope === 'door' : !!state.asset;
+        if (!state.location && !(useDoor && state.asset)) return fail('INVALID', 'no confirmed room yet', 'Which room are you in?');
+        const { records } = await findOpenItems(ctx, { projectId, ...(useDoor && state.asset ? { assetId: state.asset.id } : { locationId: state.location!.id }) });
+        return {
+          ok: true, where: useDoor && state.asset ? state.asset.tag : state.location!.name,
+          items: (records as Array<Record<string, unknown>>).map((r) => ({ id: r.id, door: r.asset_tag, what: r.description ?? r.title, status: r.status_label })),
+        };
+      }),
+    }),
+
+    draft_record: tool({
+      description: 'Create a DRAFT record in the confirmed room, on the active door, with the captured evidence. Never approves anything.',
+      inputSchema: z.object({
+        description: z.string().describe('Short: what is wrong, e.g. "Door closer missing"'),
+        type: z.string().default('deficiency'),
+        origin: z.enum(['crew_identified', 'ai_suggested_pending']),
+      }),
+      execute: guarded(t, 'draft_record', async ({ description, type, origin }: { description: string; type: string; origin: 'crew_identified' | 'ai_suggested_pending' }) => {
+        const evidenceIds = state.evidenceIds ?? [];
+        if (!state.location) {
+          return fail('MISSING_FIELDS', 'no confirmed room: the evidence is saved, the draft waits for the room', 'Which room is this?');
+        }
+        const { record, missingFields, existingOpen } = await createDraft(ctx, {
+          clientId: evidenceIds.length ? stableId('record', ctx.userId, ...[...evidenceIds].sort()) : randomUUID(),
+          projectId, type, origin, description,
+          locationId: state.location.id, assetId: state.asset?.id,
+          locationSource: state.location.source, evidenceIds,
+        });
+        const r = record as { id: string };
+        state.recordId = r.id;
+        state.evidenceIds = [];
+        const prompts = await missingPrompts(ctx, r.id, missingFields);
+        return {
+          ok: true, status: 'draft', missing: missingFields, ...(prompts[0] ? { ask: prompts[0] } : {}),
+          ...(existingOpen.length ? { note: `This door already has ${existingOpen.length} other open item(s). Mention it.` } : {}),
+        };
+      }),
+    }),
+
+    update_record: tool({
+      description: 'Correct the record being worked on: its description, or the door (in the same room). Old values stay in History.',
+      inputSchema: z.object({ description: z.string().optional(), assetQuery: z.string().optional().describe('The door tag, to set or change the door') }),
+      execute: guarded(t, 'update_record', async ({ description, assetQuery }: { description?: string; assetQuery?: string }) => {
+        if (!state.recordId) return fail('NOT_FOUND', 'no record in this conversation');
+        if (assetQuery) {
+          const { matches } = await findAssets(ctx, { projectId, query: assetQuery, locationId: state.location?.id });
+          const here = matches.filter((m) => m.in_location);
+          if (here.length !== 1) return fail(here.length ? 'AMBIGUOUS' : 'NOT_FOUND', 'door not found in this room', 'Which door is it?');
+          await relinkRecord(ctx, { recordId: state.recordId, assetId: here[0].id });
+          state.asset = { id: here[0].id, tag: here[0].tag, type: here[0].type };
+        }
+        const upd = description !== undefined || !assetQuery
+          ? await updateRecord(ctx, { recordId: state.recordId, description })
+          : await updateRecord(ctx, { recordId: state.recordId });
+        const prompts = await missingPrompts(ctx, state.recordId, upd.missingFields);
+        return { ok: true, missing: upd.missingFields, ...(prompts[0] ? { ask: prompts[0] } : {}) };
+      }),
+    }),
+
+    request_evidence: tool({
+      description: 'Ask the person who captured a record for a specific photo (reviewers only).',
+      inputSchema: z.object({ instruction: z.string(), recordId: z.string().optional() }),
+      execute: guarded(t, 'request_evidence', async ({ instruction, recordId }: { instruction: string; recordId?: string }) => {
+        const id = recordId ?? state.recordId;
+        if (!id) return fail('NOT_FOUND', 'which record?');
+        await transitionRecord(ctx, { recordId: id, event: 'request_evidence', instruction });
+        return { ok: true };
+      }),
+    }),
+
+    submit_for_review: tool({
+      description: 'Send the complete draft to the supervisor for review.',
+      inputSchema: z.object({ recordId: z.string().optional() }),
+      execute: guarded(t, 'submit_for_review', async ({ recordId }: { recordId?: string }) => {
+        const id = recordId ?? state.recordId;
+        if (!id) return fail('NOT_FOUND', 'no record in this conversation');
+        try {
+          const out = await submitForReview(ctx, { recordId: id });
+          return { ok: true, queued: out.queued };
+        } catch (e) {
+          const d = e instanceof AppError ? (e.details as { prompts?: string[] } | undefined) : undefined;
+          if (d?.prompts?.[0]) return fail('MISSING_FIELDS', (e as Error).message, d.prompts[0]);
+          throw e;
+        }
+      }),
+    }),
+
+    get_my_tasks: tool({
+      description: "The worker's own open work and photo requests, in the confirmed room (or everywhere if none).",
+      inputSchema: z.object({ everywhere: z.boolean().optional() }),
+      execute: guarded(t, 'get_my_tasks', async ({ everywhere }: { everywhere?: boolean }) => {
+        const r = await getMyTasks(ctx, { projectId, locationId: everywhere ? undefined : state.location?.id });
+        return {
+          ok: true,
+          work: (r.actions as Array<Record<string, unknown>>).map((a) => ({ door: a.asset_tag, what: a.instruction ?? a.description, due: a.due_date, overdue: a.overdue })),
+          photoRequests: (r.evidenceRequests as Array<Record<string, unknown>>).map((q) => ({ recordId: q.record_id, door: q.asset_tag, asked: q.instruction })),
+        };
+      }),
+    }),
+
+    send_requested_photo: tool({
+      description: "Send this turn's photo to answer a photo request the worker got (from get_my_tasks).",
+      inputSchema: z.object({ recordId: z.string().optional().describe('From get_my_tasks photoRequests; leave out if there is only one') }),
+      execute: guarded(t, 'send_requested_photo', async ({ recordId }: { recordId?: string }) => {
+        const photo = t.attachments.find((a) => a.kind === 'photo');
+        if (!photo) return fail('INVALID', 'no photo in this turn', 'Take the photo and say send it.');
+        let id = recordId;
+        if (!id) {
+          const r = await getMyTasks(ctx, { projectId, locationId: state.location?.id });
+          const reqs = r.evidenceRequests as Array<{ record_id: string }>;
+          if (reqs.length !== 1) return fail(reqs.length ? 'AMBIGUOUS' : 'NOT_FOUND', `${reqs.length} photo requests`, reqs.length ? 'Which door is this photo for?' : undefined);
+          id = reqs[0].record_id;
+        }
+        await transitionRecord(ctx, { recordId: id, event: 'evidence_added', evidenceId: photo.evidenceId });
+        state.recordId = id;
+        return { ok: true, status: 'back in review' };
+      }),
+    }),
+  };
+}
+
+/** The workflow's own question for the first missing field ("Which door is this?"). */
+async function missingPrompts(ctx: Ctx, recordId: string, missing: string[]): Promise<string[]> {
+  if (!missing.length) return [];
+  const def = await withActor(ctx.db, actorOf(ctx), (tx) =>
+    one<{ definition: { missing_field_prompts?: Record<string, string> } }>(tx,
+      'select w.definition from records r join workflow_definitions w on w.id = r.workflow_definition_id where r.id = $1', [recordId]));
+  return missing.map((f) => def?.definition.missing_field_prompts?.[f] ?? `Please add the ${f}.`);
+}

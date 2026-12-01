@@ -16,6 +16,7 @@ lib/workflow.ts    workflow engine: every rule comes from the workflow definitio
 lib/db.ts          tiny database interface (Supabase Postgres in production, PGlite in tests)
 lib/storage.ts     file storage behind one interface (Supabase Storage now, R2 possible later)
 lib/voice/         speech-to-text (Whisper, behind an interface), fixed voice commands, spoken replies
+lib/agent/         the agent: tools over the services, rules (prompt.ts), memory between turns (session.ts)
 test/              acceptance tests: the D214A demo, edge cases, permissions, HTTP
 ```
 
@@ -25,8 +26,8 @@ Rules that hold everywhere:
   the same Supabase sign-in, kept in httpOnly cookies, and call the same services.
 - Roles come from `project_members` and are checked in the services, never in the client.
 - Every change runs in one transaction with the acting user set, so History records who did it.
-  The agent (phase 4) calls the services directly with `actorType: 'ai'` and can only run
-  events with `"agent_allowed": true`.
+  The agent calls the same services with `actorType: 'ai'` (History shows "AI, for Worker A")
+  and can only run events with `"agent_allowed": true`.
 - Errors come back as `{ "error": { "code", "message", "details" } }` with status
   401 UNAUTHENTICATED, 403 NOT_ALLOWED, 404 NOT_FOUND, 400 INVALID, 409 CONFLICT.
 
@@ -53,6 +54,8 @@ Rules that hold everywhere:
 | POST | `/api/records/:id/evidence/unlink` | Remove evidence from a record (reviewers). History keeps the old link. |
 | POST | `/api/records/:id/relink` | Move the record to another door or room. |
 | POST | `/api/records/:id/submit` | Check the draft is complete and log the submission. |
+| POST | `/api/projects/:p/agent` | One turn with the agent: `{text}` typed, or `{voiceEvidenceId, photoEvidenceId?, qrCode?}` from the glasses; `newSession: true` for a new visit. Returns `{message: {speak, display?}, transcript?, state, toolCalls, sessionId}`. |
+| POST | `/api/projects/:p/voice` | Phase 2 fixed commands (capture / ask / answer), kept as a fallback without the model. |
 | POST | `/api/projects/:p/voice` | One voice turn from the glasses (phase 2): `{mode: capture\|ask\|answer, voiceEvidenceId, photoEvidenceId?, locationId, assetId?, recordClientId?, recordId?}`. Transcribes the saved voice note (Whisper), then creates the draft / answers the question / fills the missing field. Returns `{transcript, intent, message: {speak, display}, recordId?, missingFields?}`. |
 
 Deficiency events (from `config/workflows/deficiency.json`):
@@ -69,6 +72,8 @@ npm run db:users     # four demo users; passwords go to seed/.demo-users.json
 npm run dev          # API on http://localhost:3000
 npm run smoke        # in a second terminal: the whole D214A demo against your real Supabase
 npm run smoke:voice  # phase 2: does what the iPhone does, with a recorded sentence and real Whisper
+npm run smoke:agent  # phase 4: typed turns + a voice turn with the real model (needs AI_GATEWAY_API_KEY)
+npm run evals        # phase 4: the agent test conversations (in-memory database, real model)
 ```
 
 ## Dashboard
@@ -118,5 +123,6 @@ TEST_PG_URL=postgres://localhost/postgres npm test
 
 New project from the GitHub repo, **Root Directory** `apps/web`. Add the environment variables
 `DATABASE_URL` (transaction pooler, port 6543), `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`,
-and (recommended, for dashboard sign-in) `SUPABASE_ANON_KEY`.
+and (recommended, for dashboard sign-in) `SUPABASE_ANON_KEY`. For voice and the agent:
+`OPENAI_API_KEY` and `AI_GATEWAY_API_KEY` (optional `AGENT_MODEL`).
 Then `API_URL=https://<your-app>.vercel.app npm run smoke` from your computer.

@@ -1,0 +1,10 @@
+{
+  "name": "edge-tag-in-other-room",
+  "description": "The door named belongs to another room: question it, do not accept it.",
+  "turns": [
+    { "user": "Worker A", "says": "", "qr": "SS-LOC-L2-214", "expect_state": { "location": "Room 214" } },
+    { "user": "Worker A", "says": "Door D216A.",
+      "expect_tools": ["find_asset"], "expect_reply_contains": ["216"], "expect_reply_matches": ["\\?"],
+      "expect_state": { "asset": null, "location": "Room 214" } }
+  ]
+}

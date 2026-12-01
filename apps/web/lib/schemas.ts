@@ -86,3 +86,12 @@ export const VoiceBody = z.object({
   recordId: guid.optional(),
   type: z.string().optional(),
 });
+
+/** One agent turn: typed text, or a saved voice note to transcribe; plus this turn's photo or QR scan. */
+export const AgentBody = z.object({
+  text: z.string().max(2000).optional(),
+  voiceEvidenceId: guid.optional(),
+  photoEvidenceId: guid.optional(),
+  qrCode: z.string().max(200).optional(),
+  newSession: z.boolean().optional(),
+}).refine((b) => b.text?.trim() || b.voiceEvidenceId || b.photoEvidenceId || b.qrCode, 'send text, a voice note, a photo or a QR code');

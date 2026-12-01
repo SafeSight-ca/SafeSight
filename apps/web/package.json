@@ -8,11 +8,13 @@
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --conditions=react-server --test test/*.test.ts"
+    "test": "tsx --conditions=react-server --test test/*.test.ts",
+    "evals": "tsx --conditions=react-server ../../evals/run.ts"
   },
   "dependencies": {
     "@safesight/tools": "0.1.0",
     "@supabase/supabase-js": "^2.45.0",
+    "ai": "^7.0.186",
     "next": "^16.0.0",
     "postgres": "^3.4.0",
     "react": "^19.0.0",

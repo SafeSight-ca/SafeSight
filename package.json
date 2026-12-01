@@ -19,7 +19,9 @@
     "dev": "npm run dev --workspace @safesight/web",
     "smoke": "node --env-file=.env scripts/smoke-api.mjs",
     "smoke:voice": "node --env-file=.env scripts/smoke-voice.mjs",
-    "dev:lan": "npm run dev --workspace @safesight/web -- --hostname 0.0.0.0"
+    "dev:lan": "npm run dev --workspace @safesight/web -- --hostname 0.0.0.0",
+    "evals": "npm run evals --workspace @safesight/web --",
+    "smoke:agent": "node --env-file=.env scripts/smoke-agent.mjs"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.3.0",

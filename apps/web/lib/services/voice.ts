@@ -34,7 +34,7 @@ export interface VoiceResult {
 }
 
 /** Turns a saved voice note into text once (retries reuse the stored transcript). */
-async function transcriptOf(ctx: Ctx, transcriber: Transcriber, input: VoiceInput): Promise<string> {
+export async function transcriptOf(ctx: Ctx, transcriber: Transcriber, input: { projectId: string; voiceEvidenceId: string; locationId?: string }): Promise<string> {
   const ev = await withActor(ctx.db, actorOf(ctx), async (tx) => {
     await roleIn(tx, input.projectId, ctx.userId);
     const e = await one<{ id: string; project_id: string; kind: string; captured_by: string; transcript: string | null; file_ref: string | null; content_type: string | null }>(
@@ -43,7 +43,9 @@ async function transcriptOf(ctx: Ctx, transcriber: Transcriber, input: VoiceInpu
     if (e.kind !== 'voice_note') throw invalid('voiceEvidenceId must be a voice note');
     if (e.captured_by !== ctx.userId) throw notAllowed('you can only send your own voice notes');
     // Site words for the speech model: door tags in this room spell better when listed.
-    const tags = await tx.query<{ tag: string }>('select tag from assets where location_id = $1 order by tag limit 20', [input.locationId]);
+    const tags = input.locationId
+      ? await tx.query<{ tag: string }>('select tag from assets where location_id = $1 order by tag limit 20', [input.locationId])
+      : [];
     return { ...e, prompt: `Construction site note. Door, closer, hinge, lockset, frame. ${tags.map((t) => t.tag).join(', ')}.` };
   });
   if (ev.transcript !== null && ev.transcript !== undefined) return ev.transcript;

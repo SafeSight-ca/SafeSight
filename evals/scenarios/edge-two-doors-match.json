@@ -1,0 +1,11 @@
+{
+  "name": "edge-two-doors-match",
+  "description": "The spoken name fits two doors: ask which one, set nothing.",
+  "turns": [
+    { "user": "Worker A", "says": "", "qr": "SS-LOC-L2-214", "expect_state": { "location": "Room 214" } },
+    { "user": "Worker A", "says": "I'm working on door 214.",
+      "expect_tools": ["find_asset"], "expect_reply_contains": ["D214A", "D214B"], "expect_reply_matches": ["\\?"],
+      "expect_state": { "asset": null } },
+    { "user": "Worker A", "says": "The B one.", "expect_state": { "asset": "D214B" } }
+  ]
+}

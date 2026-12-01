@@ -1,5 +1,5 @@
 /**
- * Contracts for the 11 agent tools (spec section 5).
+ * Contracts for the agent tools (spec section 5: 11 tools, plus send_requested_photo).
  *
  * Rules for every tool:
  *  - A tool is a plain function behind the backend API. No agent-framework code inside.
@@ -39,9 +39,10 @@ export type ErrorCode =
   | 'NO_APPROVED_SOURCE' // no current document answers the question
   | 'INVALID';
 
+/** What a tool returns to the model. `ask` is the one question to put to the worker. */
 export type ToolResult<T> =
-  | { ok: true; data: T; message?: Message }
-  | { ok: false; error: { code: ErrorCode; detail: string }; message: Message };
+  | ({ ok: true; ask?: string; note?: string } & T)
+  | { ok: false; code: ErrorCode | 'CONFLICT'; detail: string; ask?: string };
 
 export type Origin = 'crew_identified' | 'ai_suggested_crew_accepted' | 'ai_suggested_pending';
 export type LocationSource = 'voice_confirmed' | 'qr_scanned' | 'camera_suggested_confirmed' | 'reviewer_corrected';
@@ -52,27 +53,38 @@ export interface EvidenceRef { id: UUID; kind: 'photo' | 'voice_note' | 'reading
 export interface RecordSummary { id: UUID; type: string; workStatus: string; assetTag?: string; description?: string; originalPhotoUrl?: string }
 export interface Citation { documentId: UUID; title: string; revision: string }
 
+/**
+ * The agent's tools as built in phase 4 (apps/web/lib/agent/tools.ts). The model sees
+ * these names and inputs. The confirmed room, the active door and the record being
+ * worked on live in the conversation state, so most inputs can be left out.
+ * Every tool goes through the backend services, which check the role and the workflow.
+ */
 export interface Tools {
-  /** Several matches means ok:false with code AMBIGUOUS. */
-  find_location(ctx: ActiveContext, input: { query: string }): Promise<ToolResult<{ matches: LocationRef[] }>>;
-  confirm_location(ctx: ActiveContext, input: { locationId: UUID; source: LocationSource }): Promise<ToolResult<{ active: LocationRef }>>;
-  find_asset(ctx: ActiveContext, input: { query: string; locationId?: UUID }): Promise<ToolResult<{ matches: AssetRef[] }>>;
-  /** Saves right away, even when location or asset is unclear (capture first). */
-  capture_evidence(ctx: ActiveContext, input: { kind: EvidenceRef['kind']; clientId: UUID; fileRef?: string; transcript?: string }): Promise<ToolResult<{ evidence: EvidenceRef }>>;
-  /** Cites the document and revision, or returns NO_APPROVED_SOURCE. Never guesses. */
-  search_documents(ctx: ActiveContext, input: { question: string }): Promise<ToolResult<{ answer: string; sources: Citation[] }>>;
-  find_open_items(ctx: ActiveContext, input: { locationId?: UUID; assetId?: UUID }): Promise<ToolResult<{ records: RecordSummary[] }>>;
-  /** Creates a DRAFT only. Never approves, closes or dismisses (design rule 6). */
-  draft_record(ctx: ActiveContext, input: { type: string; fields: Record<string, unknown>; evidenceIds: UUID[]; origin: Origin; clientId: UUID }): Promise<ToolResult<{ record: RecordSummary; missingFields: string[] }>>;
-  update_record(ctx: ActiveContext, input: { recordId: UUID; changes: Record<string, unknown> }): Promise<ToolResult<{ record: RecordSummary }>>;
-  /** Sends a specific photo request to the assigned worker. */
-  request_evidence(ctx: ActiveContext, input: { recordId: UUID; instruction: string }): Promise<ToolResult<{ requestId: UUID }>>;
-  submit_for_review(ctx: ActiveContext, input: { recordId: UUID }): Promise<ToolResult<{ record: RecordSummary }>>;
-  get_my_tasks(ctx: ActiveContext, input: { locationId?: UUID }): Promise<ToolResult<{ tasks: Array<{ actionId: UUID; recordId: UUID; instruction?: string; requestedEvidence?: string }> }>>;
+  /** One match: it waits for the worker's yes. Several: AMBIGUOUS with one question. */
+  find_location(input: { query: string }): Promise<ToolResult<{ match: LocationRef }>>;
+  /** Only the place the worker was asked about, after they said yes. */
+  confirm_location(input: { locationId?: UUID }): Promise<ToolResult<{ active: LocationRef }>>;
+  /** A single match in the confirmed room becomes the active asset. Another room: CONFLICT with a question. */
+  find_asset(input: { query: string }): Promise<ToolResult<{ active: AssetRef }>>;
+  /** Capture first: collects this turn's photo and voice note (saved by the phone), or saves typed words as a note. */
+  capture_evidence(input: { note?: string }): Promise<ToolResult<{ saved: number; photos: number }>>;
+  /** Current revisions only. NO_APPROVED_SOURCE when nothing answers. Never guesses. */
+  search_documents(input: { question: string }): Promise<ToolResult<{ passages: Array<{ title: string; revision: string; text: string }> }>>;
+  find_open_items(input: { scope?: 'door' | 'room' }): Promise<ToolResult<{ items: RecordSummary[] }>>;
+  /** Creates a DRAFT only, with the captured evidence. Never approves, closes or dismisses (design rule 3). */
+  draft_record(input: { description: string; type?: string; origin: 'crew_identified' | 'ai_suggested_pending' }): Promise<ToolResult<{ missing: string[]; ask?: string }>>;
+  update_record(input: { description?: string; assetQuery?: string }): Promise<ToolResult<{ missing: string[]; ask?: string }>>;
+  /** Reviewer event; the workflow does not allow the agent to run it, so it is refused today. */
+  request_evidence(input: { instruction: string; recordId?: UUID }): Promise<ToolResult<Record<string, never>>>;
+  submit_for_review(input: { recordId?: UUID }): Promise<ToolResult<{ queued: boolean }>>;
+  get_my_tasks(input: { everywhere?: boolean }): Promise<ToolResult<{ work: unknown[]; photoRequests: unknown[] }>>;
+  /** Added in phase 4: answers a photo request with this turn's photo (event evidence_added). */
+  send_requested_photo(input: { recordId?: UUID }): Promise<ToolResult<{ status: string }>>;
 }
 
 export type ToolName = keyof Tools;
 export const TOOL_NAMES: readonly ToolName[] = [
   'find_location', 'confirm_location', 'find_asset', 'capture_evidence', 'search_documents',
   'find_open_items', 'draft_record', 'update_record', 'request_evidence', 'submit_for_review', 'get_my_tasks',
+  'send_requested_photo',
 ] as const;

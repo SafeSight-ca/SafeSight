@@ -1,0 +1,275 @@
+/** Phase 4: the agent, driven by a scripted model. Checks the tools, the rules and the memory between turns. */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { as, cid, createTestDb, IDS } from './helpers';
+import { scriptedModel, type Step } from './support/scripted-model';
+import { runAgentTurn, setAgentModelForTests } from '../lib/agent/agent';
+import { agentRequest } from '../lib/agent/turn';
+import { createEvidence } from '../lib/services/evidence';
+import { getRecord, transitionRecord } from '../lib/services/records';
+import type { Transcriber } from '../lib/voice/transcriber';
+import type { Db } from '../lib/db';
+import { setAuthenticatorForTests } from '../lib/http';
+import { AppError } from '../lib/errors';
+import * as agentRoute from '../app/api/projects/[projectId]/agent/route';
+
+const P = IDS.project;
+
+async function turn(db: Db, user: string, text: string, steps: Step[], extra: Partial<Parameters<typeof runAgentTurn>[1]> = {}) {
+  const s = scriptedModel(steps);
+  setAgentModelForTests(s.model);
+  try {
+    const out = await runAgentTurn(as(db, user), { projectId: P, text, ...extra });
+    assert.ok(s.done(), 'the whole script was used');
+    return { ...out, seen: s.seen };
+  } finally {
+    setAgentModelForTests(undefined);
+  }
+}
+const photo = async (db: Db, user = IDS.workerA) =>
+  (await createEvidence(as(db, user), { clientId: cid(), projectId: P, kind: 'photo', fileRef: `${P}/x/${cid()}.jpg`, contentType: 'image/jpeg' })).evidence.id as string;
+/** What the newest tool result said, as the model saw it before model step `step`. */
+const toolOut = (seen: Awaited<ReturnType<typeof turn>>['seen'], step: number) => {
+  const r = seen[step].toolResults.at(-1)!.output as { value?: Record<string, unknown> };
+  return (r.value ?? r) as Record<string, unknown>;
+};
+
+test('door D214A by text: confirm the room, pick the door, read the spec, capture, draft, submit', async () => {
+  const db = await createTestDb();
+  const A = IDS.workerA;
+
+  // 1. The room is found, then confirmed only after "yes".
+  let r = await turn(db, A, "I'm on Level 2, Room 214.", [
+    { call: [['find_location', { query: 'Level 2, Room 214' }]] },
+    { say: 'Room 214 on Level 2, right?' },
+  ]);
+  assert.match(r.seen[0].system, /Confirmed room: none yet/);
+  assert.equal(r.state.pendingLocation?.id, IDS.room214);
+  assert.equal(r.state.location, undefined, 'not active before the worker says yes');
+  assert.deepEqual(r.message, { speak: 'Room 214 on Level 2, right?', display: 'Room 214 on Level 2, right?' });
+
+  r = await turn(db, A, 'Yes.', [{ call: [['confirm_location', {}]] }, { say: 'OK, Room 214.' }]);
+  assert.match(r.seen[0].system, /Waiting for the worker to confirm the room: Room 214/);
+  assert.equal(r.state.location?.id, IDS.room214);
+  assert.equal(r.state.location?.source, 'voice_confirmed');
+
+  // 2. The door, then a document question answered from the current revision only.
+  r = await turn(db, A, 'Work on door D214A.', [{ call: [['find_asset', { query: 'D214A' }]] }, { say: 'Door D214A.' }]);
+  assert.equal(r.state.asset?.id, IDS.d214a);
+
+  r = await turn(db, A, 'Which closer is specified here?', [
+    { call: [['search_documents', { question: 'Which closer is specified for door D214A?' }]] },
+    { say: 'The Door Hardware Schedule, Rev C, says ...' },
+  ]);
+  const passages = toolOut(r.seen, 1).passages as Array<{ revision: string; text: string }>;
+  assert.ok(passages.length > 0);
+  assert.ok(passages.every((p) => p.revision === 'Rev C'), 'only the current revision reaches the model');
+
+  // 3. Capture first, then the draft. The record is crew-identified, on D214A, with the photo and the words.
+  const ph = await photo(db);
+  r = await turn(db, A, 'Capture this. The closer is missing.', [
+    { call: [['capture_evidence', {}]] },
+    { call: [['draft_record', { description: 'Door closer missing', origin: 'crew_identified' }]] },
+    { call: [['submit_for_review', {}]] },
+    { say: 'Saved for D214A: door closer missing. Sent for review.' },
+  ], { attachments: [{ evidenceId: ph, kind: 'photo' }] });
+  assert.deepEqual(r.toolCalls.map((c) => [c.tool, c.ok]), [['capture_evidence', true], ['draft_record', true], ['submit_for_review', true]]);
+  const rec = await getRecord(as(db, IDS.supervisor), { recordId: r.state.recordId! });
+  const rr = rec.record as Record<string, unknown>;
+  assert.equal(rr.work_status, 'draft');
+  assert.equal(rr.origin, 'crew_identified');
+  assert.equal(rr.asset_id, IDS.d214a);
+  assert.equal(rr.location_source, 'voice_confirmed');
+  assert.deepEqual((rec.evidence as Array<{ kind: string }>).map((e) => e.kind).sort(), ['photo', 'voice_note'], 'the photo and the typed words are on the record');
+  // History says the agent did it, on behalf of Worker A.
+  const created = (rec.history as Array<{ event: string; actor_type: string; by_user: string }>).find((h) => h.event === 'record_created')!;
+  assert.equal(created.actor_type, 'ai');
+  assert.equal(created.by_user, A);
+});
+
+test('memory between turns: same session, then a new one after a long pause or on request', async () => {
+  const db = await createTestDb();
+  const a = await turn(db, IDS.workerA, 'Room 214', [{ call: [['find_location', { query: 'Room 214' }]] }, { say: 'Room 214, right?' }]);
+  const b = await turn(db, IDS.workerA, 'yes', [{ call: [['confirm_location', {}]] }, { say: 'OK.' }]);
+  assert.equal(a.sessionId, b.sessionId);
+  // The model sees the earlier turns.
+  const c = await turn(db, IDS.workerA, 'and now?', [{ say: 'Still Room 214.' }]);
+  assert.equal(c.sessionId, a.sessionId);
+  // Another person has their own session.
+  const other = await turn(db, IDS.workerB, 'hi', [{ say: 'Hi.' }]);
+  assert.notEqual(other.sessionId, a.sessionId);
+  assert.match(other.seen[0].system, /Confirmed room: none yet/);
+  // A new visit starts clean.
+  const d = await turn(db, IDS.workerA, 'new day', [{ say: 'Which room are you in?' }], { newSession: true });
+  assert.notEqual(d.sessionId, a.sessionId);
+  assert.equal(d.state.location, undefined);
+  await db.query(`update agent_sessions set updated_at = now() - interval '4 hours' where id = $1`, [d.sessionId]);
+  const e = await turn(db, IDS.workerA, 'hello', [{ say: 'Hi.' }]);
+  assert.notEqual(e.sessionId, d.sessionId, 'after a long pause the next turn is a new conversation');
+});
+
+test('rules the backend holds even if the model tries: a reviewer-only event is refused, an unasked room cannot be confirmed', async () => {
+  const db = await createTestDb();
+  const sup = IDS.supervisor;
+  // A reviewer talking to the agent still cannot make the agent request evidence (agent_allowed is false).
+  await turn(db, sup, 'Room 214', [{ call: [['find_location', { query: 'Room 214' }]] }, { say: 'Room 214, right?' }]);
+  await turn(db, sup, 'yes', [{ call: [['confirm_location', {}]] }, { say: 'OK' }]);
+  const r = await turn(db, sup, 'Note: closer loose', [
+    { call: [['capture_evidence', {}]] },
+    { call: [['draft_record', { description: 'Closer loose', origin: 'crew_identified' }]] },
+    { call: [['request_evidence', { instruction: 'close-up please' }]] },
+    { say: 'A supervisor must request photos on the dashboard.' },
+  ]);
+  assert.deepEqual(r.toolCalls.map((c) => [c.tool, c.ok, c.code]), [['capture_evidence', true, undefined], ['draft_record', true, undefined], ['request_evidence', false, 'NOT_ALLOWED']]);
+  assert.match(String(toolOut(r.seen, 3).detail), /agent cannot request_evidence/);
+  const rec = await getRecord(as(db, sup), { recordId: r.state.recordId! });
+  assert.equal((rec.record as { work_status: string }).work_status, 'draft');
+
+  // Confirming a room nobody asked about is refused.
+  const x = await turn(db, IDS.workerB, 'yes', [{ call: [['confirm_location', { locationId: IDS.room216 }]] }, { say: 'Which room are you in?' }]);
+  assert.equal(x.toolCalls[0].code, 'INVALID');
+  assert.equal(x.state.location, undefined);
+});
+
+test('capture first: no room yet, the evidence is saved and the draft waits; a door in another room is questioned', async () => {
+  const db = await createTestDb();
+  const A = IDS.workerA;
+  const ph = await photo(db);
+  let r = await turn(db, A, 'Capture this, hinge is broken', [
+    { call: [['capture_evidence', { note: 'hinge is broken' }]] },
+    { call: [['draft_record', { description: 'Hinge broken', origin: 'crew_identified' }]] },
+    { say: 'Saved the photo. Which room is this?' },
+  ], { attachments: [{ evidenceId: ph, kind: 'photo' }] });
+  assert.deepEqual(r.toolCalls.map((c) => [c.tool, c.ok, c.code]), [['capture_evidence', true, undefined], ['draft_record', false, 'MISSING_FIELDS']]);
+  assert.equal(toolOut(r.seen, 2).ask, 'Which room is this?');
+  assert.equal(r.state.evidenceIds?.length, 2, 'photo and note kept for the draft');
+
+  // QR scan confirms the room without a question; then the draft is made with the saved evidence.
+  r = await turn(db, A, '', [
+    { call: [['draft_record', { description: 'Hinge broken', origin: 'crew_identified' }]] },
+    { say: 'Saved in Room 214. Which door is this?' },
+  ], { qrCode: 'SS-LOC-L2-214' });
+  assert.match(r.seen[0].system, /just scanned the QR code of Room 214/);
+  assert.equal(r.state.location?.source, 'qr_scanned');
+  assert.deepEqual(toolOut(r.seen, 1).missing, ['asset']);
+  assert.equal(toolOut(r.seen, 1).ask, 'Which door is this?');
+  const rec = await getRecord(as(db, A), { recordId: r.state.recordId! });
+  assert.equal((rec.record as { location_source: string }).location_source, 'qr_scanned');
+  assert.equal((rec.evidence as unknown[]).length, 2);
+
+  // The answer comes later: the door is set on the same record (History keeps it), then it can be submitted.
+  r = await turn(db, A, "It's D214B", [
+    { call: [['update_record', { assetQuery: 'D214B' }]] },
+    { call: [['submit_for_review', {}]] },
+    { say: 'D214B. Sent for review.' },
+  ]);
+  assert.deepEqual(r.toolCalls.map((c) => c.ok), [true, true]);
+  assert.equal(((await getRecord(as(db, A), { recordId: r.state.recordId! })).record as { asset_id: string }).asset_id, IDS.d214b);
+
+  // D216A is in Room 216: not silently accepted.
+  r = await turn(db, A, 'door D216A', [{ call: [['find_asset', { query: 'D216A' }]] }, { say: 'D216A is in Room 216. Did you change rooms?' }]);
+  assert.equal(r.toolCalls[0].code, 'CONFLICT');
+  assert.equal(r.state.asset?.id, IDS.d214b, 'the active door did not change');
+});
+
+test('a retried turn never makes a second record; the requested photo goes back to review', async () => {
+  const db = await createTestDb();
+  const A = IDS.workerA;
+  const ph = await photo(db);
+  const script = (): Step[] => [
+    { call: [['capture_evidence', {}]] },
+    { call: [['draft_record', { description: 'Closer missing', origin: 'crew_identified' }]] },
+    { say: 'Saved.' },
+  ];
+  await turn(db, A, '', [{ say: 'OK' }], { qrCode: 'SS-LOC-L2-214' });
+  await turn(db, A, 'door D214A', [{ call: [['find_asset', { query: 'D214A' }]] }, { say: 'D214A.' }]);
+  const first = await turn(db, A, 'capture this closer missing', script(), { attachments: [{ evidenceId: ph, kind: 'photo' }] });
+  const again = await turn(db, A, 'capture this closer missing', script(), { attachments: [{ evidenceId: ph, kind: 'photo' }] });
+  assert.equal(again.state.recordId, first.state.recordId, 'same photo, same words: the same record');
+  const [{ n }] = await db.query<{ n: number }>('select count(*)::int as n from records');
+  assert.equal(n, 1);
+
+  // The supervisor asks for a closer look; the worker's next photo answers it by voice.
+  await transitionRecord(as(db, IDS.supervisor), { recordId: first.state.recordId!, event: 'request_evidence', instruction: 'Close-up of the door head', assignedTo: A });
+  const ph2 = await photo(db);
+  const r = await turn(db, A, 'here is the close-up', [
+    { call: [['get_my_tasks', {}]] },
+    { call: [['send_requested_photo', {}]] },
+    { say: 'Sent. It is back with the supervisor.' },
+  ], { attachments: [{ evidenceId: ph2, kind: 'photo' }] });
+  assert.equal((toolOut(r.seen, 1).photoRequests as unknown[]).length, 1);
+  assert.deepEqual(r.toolCalls.map((c) => c.ok), [true, true]);
+  const rec = await getRecord(as(db, A), { recordId: first.state.recordId! });
+  assert.equal((rec.record as { work_status: string }).work_status, 'draft');
+});
+
+test('voice: the /agent request transcribes first; a model failure still keeps the evidence and says so', async () => {
+  const db = await createTestDb();
+  const A = IDS.workerA;
+  const ctx = as(db, A);
+  const voice = (await createEvidence(ctx, { clientId: cid(), projectId: P, kind: 'voice_note', fileRef: `${P}/v/one.wav`, contentType: 'audio/wav' })).evidence.id as string;
+  const ph = await photo(db);
+  const prompts: (string | undefined)[] = [];
+  const transcriber: Transcriber = { async transcribe(_a, o) { prompts.push(o.prompt); return { text: 'Capture this. The closer is missing.', model: 'fake' }; } };
+
+  const s = scriptedModel([{ fail: 'gateway down' }]);
+  setAgentModelForTests(s.model);
+  try {
+    const out = await agentRequest(ctx, () => transcriber, { projectId: P, voiceEvidenceId: voice, photoEvidenceId: ph });
+    assert.equal(out.transcript, 'Capture this. The closer is missing.');
+    assert.equal(out.degraded, true);
+    assert.match(out.message.speak, /I saved it/);
+  } finally {
+    setAgentModelForTests(undefined);
+  }
+  // The transcript was stored on the evidence (once), and both files are still there.
+  const [ev] = await db.query<{ transcript: string }>('select transcript from evidence where id = $1', [voice]);
+  assert.equal(ev.transcript, 'Capture this. The closer is missing.');
+
+  // A text turn never needs speech-to-text.
+  const s2 = scriptedModel([{ say: 'Hi.' }]);
+  setAgentModelForTests(s2.model);
+  try {
+    const out = await agentRequest(ctx, () => { throw new Error('no transcriber needed'); }, { projectId: P, text: 'hello' });
+    assert.equal(out.message.speak, 'Hi.');
+  } finally {
+    setAgentModelForTests(undefined);
+  }
+});
+
+test('HTTP: POST /agent checks input and answers with speak and the state', async () => {
+  const db = await createTestDb();
+  setAuthenticatorForTests(async (r) => {
+    const u = r.headers.get('x-test-user');
+    if (!u) throw new AppError('UNAUTHENTICATED', 'sign in first');
+    return as(db, u);
+  });
+  const call = (body: unknown, user: string | null = IDS.workerA) => agentRoute.POST(
+    new Request(`http://test/api/projects/${P}/agent`, { method: 'POST', headers: { 'content-type': 'application/json', ...(user ? { 'x-test-user': user } : {}) }, body: JSON.stringify(body) }),
+    { params: Promise.resolve({ projectId: P }) });
+
+  assert.equal((await call({ text: 'hi' }, null)).status, 401);
+  assert.equal((await call({})).status, 400, 'nothing to say');
+  assert.equal((await call({ text: 'hi' }, IDS.stranger)).status, 403, 'not a member of the project');
+
+  const s = scriptedModel([{ call: [['find_location', { query: 'Room 214' }]] }, { say: 'Room 214 on Level 2, right?' }]);
+  setAgentModelForTests(s.model);
+  try {
+    const res = await call({ text: 'Room 214' });
+    assert.equal(res.status, 200);
+    const out = await res.json();
+    assert.equal(out.message.speak, 'Room 214 on Level 2, right?');
+    assert.equal(out.state.pendingLocation.name, 'Room 214');
+    assert.deepEqual(out.toolCalls.map((c: { tool: string }) => c.tool), ['find_location']);
+  } finally {
+    setAgentModelForTests(undefined);
+  }
+});
+
+test('the tools the model sees are exactly the contract in packages/tools', async () => {
+  const { TOOL_NAMES } = await import('@safesight/tools');
+  const { agentTools } = await import('../lib/agent/tools');
+  const db = await createTestDb();
+  const names = Object.keys(agentTools({ ctx: as(db, IDS.workerA, 'ai'), projectId: P, state: {}, attachments: [], text: '', log: [] }));
+  assert.deepEqual([...names].sort(), [...TOOL_NAMES].sort());
+});

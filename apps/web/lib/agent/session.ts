@@ -1,0 +1,79 @@
+import type { ModelMessage } from 'ai';
+import { one, withActor, type Queryable } from '../db';
+import { actorOf, type Ctx } from '../context';
+
+/** What the agent knows between turns. Set only by tools (never by the model directly). */
+export interface AgentState {
+  /** The confirmed room. Never guessed: set by confirm_location or a QR scan. */
+  location?: { id: string; name: string; path: string; source: 'voice_confirmed' | 'qr_scanned' };
+  /** A room the agent found and asked the worker to confirm. */
+  pendingLocation?: { id: string; name: string; path: string };
+  /** The door or piece of equipment being worked on (always inside the active room). */
+  asset?: { id: string; tag: string; type: string };
+  /** The record being worked on in this conversation. */
+  recordId?: string;
+  /** Evidence saved by capture_evidence and not yet on a record. */
+  evidenceIds?: string[];
+}
+
+export interface AgentSession {
+  id: string;
+  project_id: string;
+  user_id: string;
+  state: AgentState;
+  messages: ModelMessage[];
+  turns: number;
+  updated_at: string;
+}
+
+/** After this long without a turn, the next turn starts a new conversation (new visit). */
+export const SESSION_IDLE_MINUTES = 180;
+/** Older messages are dropped; the state keeps what matters. */
+const MAX_MESSAGES = 40;
+
+export async function loadSession(ctx: Ctx, projectId: string, opts: { fresh?: boolean } = {}): Promise<AgentSession> {
+  return withActor(ctx.db, actorOf(ctx), async (tx) => {
+    if (!opts.fresh) {
+      const s = await one<AgentSession>(tx,
+        `select id, project_id, user_id, state, messages, turns, updated_at from agent_sessions
+          where project_id = $1 and user_id = $2 and updated_at > now() - make_interval(mins => $3)
+          order by updated_at desc limit 1`,
+        [projectId, ctx.userId, SESSION_IDLE_MINUTES]);
+      if (s) return s;
+    }
+    return newSession(tx, projectId, ctx.userId);
+  });
+}
+
+async function newSession(tx: Queryable, projectId: string, userId: string): Promise<AgentSession> {
+  const [s] = await tx.query<AgentSession>(
+    `insert into agent_sessions (project_id, user_id) values ($1, $2)
+     returning id, project_id, user_id, state, messages, turns, updated_at`, [projectId, userId]);
+  return s;
+}
+
+export async function saveSession(ctx: Ctx, s: { id: string; state: AgentState; messages: ModelMessage[] }) {
+  const messages = trimMessages(s.messages);
+  await withActor(ctx.db, actorOf(ctx), (tx) =>
+    tx.query(`update agent_sessions set state = $2::text::jsonb, messages = $3::text::jsonb, turns = turns + 1, updated_at = now() where id = $1`,
+      [s.id, JSON.stringify(s.state), JSON.stringify(messages)]));
+}
+
+/** Keeps the last messages, cutting only where a user turn starts (tool calls stay with their results). */
+export function trimMessages(messages: ModelMessage[]): ModelMessage[] {
+  if (messages.length <= MAX_MESSAGES) return messages;
+  let start = messages.length - MAX_MESSAGES;
+  while (start < messages.length && messages[start].role !== 'user') start++;
+  return messages.slice(start);
+}
+
+/** The confirmed room of the current conversation, if any (speech-to-text uses its door tags as hints). */
+export async function activeLocationId(ctx: Ctx, projectId: string): Promise<string | undefined> {
+  return withActor(ctx.db, actorOf(ctx), async (tx) => {
+    const s = await one<{ location_id: string | null }>(tx,
+      `select state->'location'->>'id' as location_id from agent_sessions
+        where project_id = $1 and user_id = $2 and updated_at > now() - make_interval(mins => $3)
+        order by updated_at desc limit 1`, [projectId, ctx.userId, SESSION_IDLE_MINUTES]);
+    return s?.location_id ?? undefined;
+  });
+}
