@@ -128,7 +128,7 @@ export function WorkflowEditor({ projectId, initial, version, canEdit, recordsUs
 
 /** The database does not keep key order; show the name and title first, as in the config files. */
 function ordered(d: WorkflowDefinition): WorkflowDefinition {
-  const first = ['workflow', 'version', 'title', 'description', 'capture_first', 'required_fields', 'fields', 'missing_field_prompts', 'statuses', 'transitions'];
+  const first = ['workflow', 'version', 'title', 'description', 'capture_first', 'urgent_when', 'required_fields', 'fields', 'missing_field_prompts', 'statuses', 'transitions'];
   const out: Record<string, unknown> = {};
   for (const k of first) if (k in d) out[k] = (d as unknown as Record<string, unknown>)[k];
   for (const [k, v] of Object.entries(d)) if (!(k in out)) out[k] = v;

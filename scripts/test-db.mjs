@@ -59,9 +59,9 @@ await expectOk('location tree and assets load', async () => {
   const [{ m }] = await q('select count(*)::int m from assets');
   if (n !== 4 || m !== 3) throw new Error(`expected 4 locations / 3 assets, got ${n} / ${m}`);
 });
-await expectOk('workflow definitions loaded (deficiency v3, safety observation v1)', async () => {
+await expectOk('workflow definitions loaded (deficiency v3, safety observation v2)', async () => {
   const rows = await q(`select workflow_type t, max(version) v from workflow_definitions group by 1 order by 1`);
-  if (JSON.stringify(rows) !== JSON.stringify([{ t: 'deficiency', v: 3 }, { t: 'safety_observation', v: 1 }])) throw new Error(JSON.stringify(rows));
+  if (JSON.stringify(rows) !== JSON.stringify([{ t: 'deficiency', v: 3 }, { t: 'safety_observation', v: 2 }])) throw new Error(JSON.stringify(rows));
 });
 await expectOk('checklist templates loaded', async () => {
   const rows = await q(`select checklist, jsonb_array_length(definition->'steps') n from checklist_templates order by 1`);

@@ -251,6 +251,27 @@
           }
         }
       }
+    },
+    "urgent_when": {
+      "description": "A record matching this is urgent: every supervisor is alerted at once.",
+      "type": "object",
+      "required": [
+        "field",
+        "values"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "field": {
+          "type": "string"
+        },
+        "values": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          }
+        }
+      }
     }
   }
 }

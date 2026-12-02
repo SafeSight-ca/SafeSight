@@ -17,6 +17,8 @@ spec: the glasses come early because they are the part with the most unknowns.
 | 9 | Repair by voice, more checklists, PDF reports, editing workflows and checklists in the dashboard **(built 2026-12-01: deficiency v3 lets the assignee submit a repair by voice after a read-back and a yes; fire door inspection and a room-level daily safety walk; PDF report for a record and for a checklist; Setup tab with versioned saves. 45 tests pass on PGlite and Postgres. To do: evals `repair` and `safety-walk` with the real model)** | A contractor finishes a repair hands-free; a supervisor changes a checklist without editing files |
 | 10 | Project setup in the dashboard: new projects, places and any kind of item, spreadsheet import, QR labels, people and roles **(built 2026-12-01: 50 tests pass on PGlite and Postgres; tried in a browser: import, labels (all codes decode), adding a person, a new project)** | A new site is set up and its people can sign in, without editing files |
 | 11 | Dashboard navigation in four sections: Today, Work (To review · Open work · All records), Checklists, Site (Places · Documents); Ask assistant button; Setup gear for supervisors and admins; contractors see only their work; phone menu **(built 2026-12-01; old addresses still work)** | Each person finds their work in one or two clicks |
+| 12 | Alerts and Safi on the phone: the bell in the dashboard, email copies, urgent hazards to every supervisor at once; Safi's voice and face in the iPhone app **(built 2026-12-02: 59 tests pass. Alerts tried in a browser at laptop and phone sizes. To do: set `RESEND_API_KEY` and verify the safesight.ca sending domain; build the iPhone app on the Mac)** | A contractor hears about a new job, and a supervisor about a repair to check or a high-risk hazard, without opening the dashboard |
+| 13 | Smarter document search (planned, see below) | "What fire rating does this door need?" finds the answer in the spec even when the words differ |
 
 ## After the MVP: toward the full product
 
@@ -27,14 +29,35 @@ spec: the glasses come early because they are the part with the most unknowns.
 - AI-suggested hazards from photos (links to the VLM research); indoor positioning; overlays.
 - Local model option on the DGX Spark if a customer needs data to stay in-house.
 
+## Planned: smarter document search
+
+Today document search matches words (Postgres full-text). It misses answers that use other
+words: "fire rating" vs "FRR 45 min", "closer" vs "door operator". The plan:
+
+1. Choose an embedding model. The schema already has a 1536-dimension vector column on
+   `document_chunks`, so a 1536-dimension model fits without a migration (for example
+   OpenAI `text-embedding-3-small` through the AI Gateway). A local model on the DGX Spark
+   is the in-house option.
+2. When a document is uploaded, embed each passage and store the vector (`ingestDocument`).
+   A one-off script embeds the documents already uploaded.
+3. Search with both: full-text and vector similarity, merged (hybrid search, reciprocal rank
+   fusion), filtered by project, and by room or door when known. Exact tags like D214A still
+   win through full-text.
+4. Safi's `search_documents` tool stays the same; answers keep the document name and page.
+5. Passes when: a set of 20 real questions about the demo spec finds the right passage in the
+   top 3 for at least 18, and full-text-only questions do not get worse.
+
+Later: text recognition (OCR) for scanned PDFs; drawings.
+
 ## Open decisions
 
 - [ ] File storage: Supabase Storage or Cloudflare R2.
-- [x] Text-to-speech: iOS AVSpeechSynthesizer for now (no service needed). Revisit for a more natural voice.
+- [x] Text-to-speech: Fish Audio (Safi's voice, `FISH_API_KEY`) for the dashboard and the iPhone app; the device's own voice when it is not set up or not reachable (2026-12-02).
 - [x] Agent model: Claude Haiku 5.5 through the AI Gateway (passed the first eval run; fast and cheap). Sonnet 5.5 stays an option (`AGENT_MODEL`) if the evals show Haiku missing rules.
 - [x] The agent may submit a repair when the assignee says so and confirms (decided 2026-12-01; deficiency v3).
 - [ ] Who may change workflows and checklists in the dashboard: today reviewers and admins.
-- [ ] Which records workers may file directly; how an urgent hazard reaches a supervisor at once.
+- [ ] Which records workers may file directly.
+- [x] How an urgent hazard reaches a supervisor at once: `urgent_when` in the workflow file (safety observation v2: risk level high) alerts every supervisor in the app and by email (2026-12-02). Phone push notifications later.
 - [ ] Photo and voice-note retention period.
-- [ ] Embedding model (the schema assumes 1536 dimensions). Search is full-text until this is chosen.
+- [ ] Embedding model (the schema assumes 1536 dimensions). Search is full-text until this is chosen. See "Planned: smarter document search".
 - [x] Document upload and chunking: dashboard upload (PDF, text), one passage per door, new revision supersedes the old one (2026-12-01). Scanned PDFs (no text) are refused until text recognition is added.

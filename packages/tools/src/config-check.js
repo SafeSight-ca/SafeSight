@@ -75,6 +75,13 @@ export function checkWorkflow(wf) {
     if (f.type === 'choice' && !(f.options?.length >= 2)) err(`field "${name}" is a choice but has fewer than 2 options`);
     if (f.type !== 'choice' && f.options) err(`field "${name}" has options but is not a choice`);
   }
+  if (wf.urgent_when !== undefined) {
+    const u = wf.urgent_when;
+    const f = isObj(u) ? (wf.fields ?? {})[u.field] : undefined;
+    if (!isObj(u) || typeof u.field !== 'string' || !Array.isArray(u.values) || !u.values.length) err('"urgent_when" needs a "field" and a list of "values"');
+    else if (!f) err(`"urgent_when" uses field "${u.field}", which is not defined under "fields"`);
+    else if (f.type === 'choice') for (const v of u.values) if (!(f.options ?? []).includes(v)) err(`"urgent_when" value "${v}" is not an option of "${u.field}"`);
+  }
   for (const f of wf.required_fields ?? []) {
     if (!BUILT_IN_FIELDS.has(f) && !(wf.fields ?? {})[f]) err(`required field "${f}" is not defined under "fields"`);
     if (wf.missing_field_prompts && !wf.missing_field_prompts[f]) err(`no missing_field_prompts entry for required field "${f}"`);

@@ -30,6 +30,22 @@ final class APIClient {
     try await send("POST", "/api/projects/\(projectId)/voice", body: body)
   }
 
+  /// Safi's voice for a reply (MP3), from the same voice service as the dashboard.
+  /// nil when the server has no voice set up (503): the phone's own voice is used.
+  func speech(_ text: String) async throws -> Data? {
+    let (data, status) = try await raw("POST", "/api/tts", json: try JSONEncoder().encode(SpeechRequest(text: text)), timeout: 8)
+    if status == 503 { return nil }
+    guard (200..<300).contains(status), !data.isEmpty else { throw APIError(status: status, code: "HTTP", message: "No voice (\(status)).") }
+    return data
+  }
+
+  /// The signed-in person's latest alerts (all projects), new ones first.
+  func alerts() async throws -> AlertsResponse { try await send("GET", "/api/alerts") }
+
+  func markAlertsRead(ids: [String]) async throws {
+    let _: MarkedResponse = try await send("POST", "/api/alerts/read", body: MarkReadRequest(ids: ids))
+  }
+
   /// Saves a file as evidence: signed upload URL, PUT the bytes, then record it.
   /// Returns the evidence id. A retry with the same clientId returns the same item.
   func saveEvidence(projectId: String, clientId: String, kind: String, data: Data, contentType: String,
@@ -57,6 +73,24 @@ final class APIClient {
   }
 
   private struct Empty: Encodable {}
+
+  /// A signed-in request that returns the raw bytes and status (for audio).
+  private func raw(_ method: String, _ path: String, json: Data?, timeout: TimeInterval) async throws -> (Data, Int) {
+    guard let base = AppConfig.apiBaseURL else {
+      throw APIError(status: 0, code: "CONFIG", message: AppConfig.problem ?? "API_BASE_URL is not set.")
+    }
+    var request = URLRequest(url: base.appendingPathComponent(path))
+    request.httpMethod = method
+    request.timeoutInterval = timeout
+    let token = try await auth.validAccessToken()
+    request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+    if let json {
+      request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+      request.httpBody = json
+    }
+    let (data, response) = try await session.data(for: request)
+    return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
+  }
 
   private func send<T: Decodable>(_ method: String, _ path: String) async throws -> T {
     try await send(method, path, body: Optional<Empty>.none)

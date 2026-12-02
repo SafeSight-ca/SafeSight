@@ -70,6 +70,34 @@ struct VoiceResponse: Decodable {
   let missingFields: [String]?
 }
 
+struct AlertItem: Decodable, Identifiable, Equatable {
+  let id: String
+  let projectId: String
+  let projectName: String
+  let recordId: String?
+  let kind: String
+  let title: String
+  let body: String?
+  let urgent: Bool
+  let readAt: String?
+  var isNew: Bool { readAt == nil }
+
+  enum CodingKeys: String, CodingKey {
+    case id, kind, title, body, urgent
+    case readAt = "read_at"
+    case projectId = "project_id"
+    case projectName = "project_name"
+    case recordId = "record_id"
+  }
+}
+
+struct AlertsResponse: Decodable {
+  let alerts: [AlertItem]
+  let unread: Int
+}
+
+struct MarkedResponse: Decodable { let marked: Int }
+
 struct APIErrorBody: Decodable {
   struct Inner: Decodable { let code: String; let message: String }
   let error: Inner
@@ -98,3 +126,7 @@ struct VoiceRequest: Encodable {
   var recordClientId: String?
   var recordId: String?
 }
+
+struct SpeechRequest: Encodable { let text: String }
+
+struct MarkReadRequest: Encodable { let ids: [String] }

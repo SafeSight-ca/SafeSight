@@ -68,9 +68,10 @@ The server needs `OPENAI_API_KEY` in `.env` for speech-to-text.
 ```
 SafeSight/App/      SafeSightApp (launch, URL callback), AppConfig, FieldModel (the capture/ask flow)
 SafeSight/Glasses/  GlassesController: registration, session, camera wake-up, photos, capture button
-SafeSight/Audio/    VoiceRecorder (glasses mic over Bluetooth HFP, stops on silence), Speaker (replies)
-SafeSight/API/      AuthService (Supabase sign-in, Keychain), APIClient (uploads, /voice), Models
-SafeSight/Views/    SignInView, FieldView
+SafeSight/Audio/    VoiceRecorder (glasses mic over Bluetooth HFP, stops on silence), Speaker (Safi's voice
+                    from /api/tts, the phone's voice as backup)
+SafeSight/API/      AuthService (Supabase sign-in, Keychain), APIClient (uploads, /voice, /tts, alerts), Models
+SafeSight/Views/    SignInView, FieldView (with Safi's face and new alerts)
 SafeSight/Brand/    Brand colours, logo views and button styles
 SafeSight/Assets.xcassets  App icon, logo artwork (SVG), Safety Yellow, launch screen
 project.yml         XcodeGen spec (the .xcodeproj is generated and not committed)

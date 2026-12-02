@@ -6,14 +6,20 @@ struct FieldView: View {
   @Bindable var field: FieldModel
   let glasses: GlassesController
   let onSignOut: () -> Void
+  @Environment(\.scenePhase) private var scenePhase
 
   var body: some View {
     NavigationStack {
       List {
+        if !field.newAlerts.isEmpty { alertsSection }
         glassesSection
         placeSection
         actionSection
         if !field.turns.isEmpty { historySection }
+      }
+      .refreshable { await field.refreshAlerts() }
+      .onChange(of: scenePhase) { _, phase in
+        if phase == .active { Task { await field.refreshAlerts() } }
       }
       .navigationTitle(field.room?.name ?? "SafeSight")
       .navigationBarTitleDisplayMode(.inline)
@@ -62,6 +68,7 @@ struct FieldView: View {
       }
       LabeledContent("Photos", value: glasses.photoReady ? "Ready" : "Not ready")
       LabeledContent("Microphone", value: field.micName)
+      LabeledContent("Voice", value: field.voiceName)
       LabeledContent("Capture button", value: glasses.buttonsAvailable ? "Press = capture · double = ask" : "Not available: use the buttons below")
     }
   }
@@ -86,12 +93,16 @@ struct FieldView: View {
   private var actionSection: some View {
     Section {
       VStack(spacing: 12) {
-        AccentBar().frame(maxWidth: .infinity, alignment: .leading)
-        Text(field.display)
-          .font(.title3.weight(.semibold))
+        HStack(alignment: .center, spacing: 12) {
+          SafiFace(thinking: field.phase == .sending, size: 52)
+          VStack(alignment: .leading, spacing: 2) {
+            Text(field.display)
+              .font(.title3.weight(.semibold))
+            Text(field.phase == .idle ? "Safi · Ready" : "Safi · \(field.phase.label)")
+              .font(.footnote).foregroundStyle(.secondary)
+          }
           .frame(maxWidth: .infinity, alignment: .leading)
-        Text(field.phase.label).font(.footnote).foregroundStyle(.secondary)
-          .frame(maxWidth: .infinity, alignment: .leading)
+        }
         HStack(spacing: 12) {
           Button { Task { await field.capture() } } label: {
             Label("Capture", systemImage: "camera.fill").frame(maxWidth: .infinity, minHeight: 54)
@@ -109,7 +120,28 @@ struct FieldView: View {
       }
       .padding(.vertical, 4)
     } footer: {
-      Text("Capture: takes a photo, then say what is wrong. Ask: \"What is still open here?\" or \"What do I need to do here?\"")
+      Text("Capture: takes a photo, then tell Safi what is wrong. Ask: \"What is still open here?\" or \"What do I need to do here?\"")
+    }
+  }
+
+  private var alertsSection: some View {
+    Section {
+      ForEach(field.newAlerts) { alert in
+        HStack(alignment: .top, spacing: 10) {
+          Circle().fill(alert.urgent ? Color.red : Brand.yellow).frame(width: 9, height: 9).padding(.top, 6)
+          VStack(alignment: .leading, spacing: 3) {
+            Text(alert.title).font(.subheadline.weight(.semibold))
+            if let detail = alert.body { Text(detail).font(.footnote).foregroundStyle(.secondary).lineLimit(3) }
+            if field.projects.count > 1 { Text(alert.projectName).font(.caption).foregroundStyle(.secondary) }
+          }
+        }
+        .swipeActions { Button("Read") { Task { await field.markRead(alert) } }.tint(.gray) }
+      }
+      Button("Mark all read") { Task { await field.markAllRead() } }.font(.footnote)
+    } header: {
+      Text("Alerts (\(field.newAlerts.count) new)")
+    } footer: {
+      Text("Swipe left to mark one read. Open app.safesight.ca to act on them.")
     }
   }
 
@@ -123,10 +155,27 @@ struct FieldView: View {
           VStack(alignment: .leading, spacing: 4) {
             Text("\(turn.kind) · \(turn.time.formatted(date: .omitted, time: .shortened))").font(.caption).foregroundStyle(.secondary)
             Text("You: \(turn.heard.isEmpty ? "(nothing heard)" : turn.heard)").font(.subheadline)
-            Text("\(Text("SafeSight:").bold()) \(turn.reply)").font(.subheadline)
+            Text("\(Text("Safi:").bold()) \(turn.reply)").font(.subheadline)
           }
         }
       }
     }
+  }
+}
+
+/// Safi's face: her avatar, or her thinking face while a reply is on its way.
+struct SafiFace: View {
+  var thinking = false
+  var size: CGFloat = 44
+
+  var body: some View {
+    Image(thinking ? "SafiThinking" : "SafiAvatar")
+      .resizable()
+      .scaledToFill()
+      .frame(width: size, height: size)
+      .clipShape(Circle())
+      .overlay(Circle().stroke(Brand.yellow, lineWidth: 2))
+      .accessibilityLabel("Safi")
+      .animation(.easeInOut(duration: 0.2), value: thinking)
   }
 }

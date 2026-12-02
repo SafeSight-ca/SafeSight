@@ -8,6 +8,7 @@ import {
 } from '../workflow';
 import { assertLocationInProject, assetInProject, locationPaths } from './places';
 import type { LinkPurpose } from './evidence';
+import { alertIfUrgent, alertsForTransition, scheduleAlertEmails } from './alerts';
 
 export type Origin = 'crew_identified' | 'ai_suggested_crew_accepted' | 'ai_suggested_pending';
 export type LocationSource = 'voice_confirmed' | 'qr_scanned' | 'camera_suggested_confirmed' | 'reviewer_corrected';
@@ -55,7 +56,7 @@ export interface CreateDraftInput {
  * they are returned so the caller can ask one question.
  */
 export async function createDraft(ctx: Ctx, input: CreateDraftInput) {
-  return withActor(ctx.db, actorOf(ctx), async (tx) => {
+  const result = await withActor(ctx.db, actorOf(ctx), async (tx) => {
     await roleIn(tx, input.projectId, ctx.userId);
     if (ctx.actorType === 'ai' && input.origin === 'ai_suggested_crew_accepted') {
       throw notAllowed('only a person can accept an AI suggestion');
@@ -102,6 +103,7 @@ export async function createDraft(ctx: Ctx, input: CreateDraftInput) {
     }
 
     const rec = await loadRecord(tx, row.id);
+    await alertIfUrgent(tx, rec, ctx.userId);
     return {
       record: strip(rec),
       created: true,
@@ -109,6 +111,8 @@ export async function createDraft(ctx: Ctx, input: CreateDraftInput) {
       existingOpen: input.assetId ? await openOnAsset(tx, input.projectId, input.assetId, rec.id) : [],
     };
   });
+  scheduleAlertEmails(ctx.db);
+  return result;
 }
 
 /**
@@ -120,7 +124,7 @@ export async function updateRecord(
   ctx: Ctx,
   input: { recordId: string; title?: string | null; description?: string | null; fields?: Record<string, unknown>; acceptAiSuggestion?: boolean },
 ) {
-  return withActor(ctx.db, actorOf(ctx), async (tx) => {
+  const result = await withActor(ctx.db, actorOf(ctx), async (tx) => {
     const rec = await loadRecord(tx, input.recordId, true);
     const role = await roleIn(tx, rec.project_id, ctx.userId);
     const phase = phaseOf(rec.definition, rec.work_status);
@@ -142,8 +146,11 @@ export async function updateRecord(
        JSON.stringify({ ...rec.fields, ...validateFields(rec.definition, input.fields) }),
        origin],
     );
+    await alertIfUrgent(tx, { ...(updated as RecordRow), definition: rec.definition }, ctx.userId);
     return { record: updated, missingFields: missingFields(rec.definition, updated, await linkedKinds(tx, rec.id)) };
   });
+  scheduleAlertEmails(ctx.db);
+  return result;
 }
 
 /**
@@ -204,7 +211,7 @@ const purposeFor = (t: Transition): LinkPurpose => {
  * inputs and effects. The decision and its inputs are written to History.
  */
 export async function transitionRecord(ctx: Ctx, input: TransitionInput) {
-  return withActor(ctx.db, actorOf(ctx), async (tx) => {
+  const result = await withActor(ctx.db, actorOf(ctx), async (tx) => {
     const rec = await loadRecord(tx, input.recordId, true);
     const role = await roleIn(tx, rec.project_id, ctx.userId);
     const def = rec.definition;
@@ -293,8 +300,11 @@ export async function transitionRecord(ctx: Ctx, input: TransitionInput) {
       JSON.stringify({ reason: input.reason, instruction: input.instruction, owner_id: input.ownerId, due_date: input.dueDate, evidence_id: input.evidenceId, ...effects }),
     ]);
     const [updated] = await tx.query('update records set work_status = $2 where id = $1 returning *', [rec.id, t.to]);
+    await alertsForTransition(tx, rec, t, { userId: ctx.userId, role }, input);
     return { record: updated, effects };
   });
+  scheduleAlertEmails(ctx.db);
+  return result;
 }
 
 /** Agent tool submit_for_review: checks the draft is complete. Drafts are the review queue. */

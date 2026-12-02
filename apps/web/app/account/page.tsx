@@ -2,6 +2,8 @@ import { requireSession } from '@/lib/session';
 import { getMe } from '@/lib/services/me';
 import { Shell } from '@/components/Shell';
 import { PasswordForm } from '@/components/PasswordForm';
+import { AlertEmailForm } from '@/components/AlertEmailForm';
+import { getAlertEmailSetting } from '@/lib/services/alerts';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Your account' };
@@ -10,11 +12,11 @@ const ROLE: Record<string, string> = { worker: 'Worker', reviewer: 'Supervisor',
 
 export default async function Account() {
   const ctx = await requireSession();
-  const me = await getMe(ctx);
+  const [me, alertSetting] = await Promise.all([getMe(ctx), getAlertEmailSetting(ctx)]);
   const first = me.projects[0] as { id: string; name: string; role: string } | undefined;
   const body = (
     <>
-      <div className="page-head"><div><h1>{me.user.name ?? 'Your account'}</h1><p className="sub">Your projects and your password.</p></div></div>
+      <div className="page-head"><div><h1>{me.user.name ?? 'Your account'}</h1><p className="sub">Your projects, alerts and password.</p></div></div>
       <div className="grid2">
         <section className="card section">
           <h2>Projects</h2>
@@ -23,6 +25,7 @@ export default async function Account() {
           </tbody></table>
         </section>
         <PasswordForm />
+        <AlertEmailForm email={alertSetting.email} on={alertSetting.emailAlerts} />
       </div>
     </>
   );

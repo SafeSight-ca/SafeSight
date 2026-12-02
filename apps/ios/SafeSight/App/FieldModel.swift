@@ -53,12 +53,18 @@ final class FieldModel {
   private(set) var display: String = "Ready"
   private(set) var turns: [Turn] = []
   private(set) var micName: String = "—"
+  /// "Safi" (her own voice from the server) or "Phone voice" (the backup).
+  private(set) var voiceName: String = "—"
   var errorMessage: String?
+
+  // Alerts: new jobs, repairs to check, urgent hazards (from the server).
+  private(set) var alerts: [AlertItem] = []
+  var newAlerts: [AlertItem] { alerts.filter(\.isNew) }
 
   let glasses: GlassesController
   private let api: APIClient
   private let recorder = VoiceRecorder()
-  private let speaker = Speaker()
+  private let speaker: Speaker
   private var audioReady = false
 
   var room: Location? { rooms.first { $0.id == roomId } }
@@ -69,6 +75,7 @@ final class FieldModel {
   init(api: APIClient, glasses: GlassesController) {
     self.api = api
     self.glasses = glasses
+    self.speaker = Speaker(voiceSource: { [api] text in try await api.speech(text) })
     glasses.onCaptureButton = { [weak self] press in
       guard let self, !self.isBusy else { return }
       switch press {
@@ -90,6 +97,31 @@ final class FieldModel {
     } catch {
       errorMessage = error.localizedDescription
     }
+    await refreshAlerts()
+    // Safi's fixed phrases, fetched now so the first "Go ahead." plays at once.
+    Task { await speaker.warmUp(Self.fixedPhrases) }
+  }
+
+  static let fixedPhrases = ["Photo. Go ahead.", "No glasses photo. Go ahead.", "Go ahead.",
+                             "I didn't hear anything.", "Sorry, that was not sent. Please try again."]
+
+  // MARK: Alerts
+
+  /// Quietly reloads alerts (no error box: they are not worth interrupting work for).
+  func refreshAlerts() async {
+    if let fresh = try? await api.alerts() { alerts = fresh.alerts }
+  }
+
+  func markRead(_ alert: AlertItem) async {
+    try? await api.markAlertsRead(ids: [alert.id])
+    await refreshAlerts()
+  }
+
+  func markAllRead() async {
+    let ids = newAlerts.map(\.id)
+    guard !ids.isEmpty else { return }
+    try? await api.markAlertsRead(ids: ids)
+    await refreshAlerts()
   }
 
   private func loadPlaces() async {
@@ -169,6 +201,7 @@ final class FieldModel {
       await fail(error, whileDoing: "saving the capture")
     }
     phase = .idle
+    await refreshAlerts()
   }
 
   func ask() async {
@@ -185,6 +218,7 @@ final class FieldModel {
       await fail(error, whileDoing: "asking")
     }
     phase = .idle
+    await refreshAlerts()
   }
 
   private func answer(recordId: String, project: ProjectRef, roomId: String) async {
@@ -211,7 +245,7 @@ final class FieldModel {
   private func listen(prompt: String?, requireSpeech: Bool = true) async -> VoiceRecorder.Result? {
     if let prompt {
       phase = .speaking
-      await speaker.say(prompt)
+      await speak(prompt)
     }
     phase = .listening
     display = "Listening…"
@@ -221,7 +255,7 @@ final class FieldModel {
       guard result.heardSpeech || !requireSpeech else {
         phase = .speaking
         display = "Nothing heard"
-        await speaker.say("I didn't hear anything.")
+        await speak("I didn't hear anything.")
         phase = .idle
         return nil
       }
@@ -240,10 +274,16 @@ final class FieldModel {
                                       contentType: "audio/wav", locationId: roomId, assetId: nil, capturedAt: at)
   }
 
+  /// Safi speaks (her own voice, or the phone's when hers is not available).
+  private func speak(_ text: String) async {
+    await speaker.say(text)
+    voiceName = speaker.lastVoice
+  }
+
   private func reply(_ message: SpokenMessage) async {
     display = message.display ?? message.speak
     phase = .speaking
-    await speaker.say(message.speak)
+    await speak(message.speak)
   }
 
   private func record(kind: String, heard: String, reply: SpokenMessage, photo: UIImage?) {
@@ -255,7 +295,7 @@ final class FieldModel {
     errorMessage = "Problem \(what): \(error.localizedDescription)"
     display = "Not sent"
     phase = .speaking
-    await speaker.say("Sorry, that was not sent. Please try again.")
+    await speak("Sorry, that was not sent. Please try again.")
   }
 
   static func newId() -> String { UUID().uuidString.lowercased() }

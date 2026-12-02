@@ -3,10 +3,11 @@ import { canSetUp } from '@/lib/nav';
 import { NavLinks } from './NavLinks';
 import { ProjectSwitcher } from './ProjectSwitcher';
 import { UserMenu } from './UserMenu';
+import { AlertBell } from './AlertBell';
 
 /**
  * Top bar. Left: logo, then the project (a menu to switch). Middle: the four sections.
- * Right: Ask Safi, then the person's menu (account, project setup, sign out).
+ * Right: Ask Safi, the alerts bell, then the person's menu (account, project setup, sign out).
  */
 export function Shell({ projectId, projectName, userName, role, projects, children }: {
   projectId: string; projectName?: string; userName?: string | null; role?: string;
@@ -26,6 +27,7 @@ export function Shell({ projectId, projectName, userName, role, projects, childr
         <span className="bar-divider" aria-hidden />
         <ProjectSwitcher current={projectId} projects={list} canCreate={canCreate && !!projects} />
         <NavLinks projectId={projectId} role={role} />
+        <AlertBell />
         <UserMenu name={userName ?? 'You'} role={role} setupHref={canSetUp(role) ? `/p/${projectId}/setup` : undefined} />
       </header>
       <main className="page">{children}</main>

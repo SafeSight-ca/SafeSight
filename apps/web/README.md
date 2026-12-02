@@ -55,6 +55,9 @@ Rules that hold everywhere:
 | POST | `/api/records/:id/evidence/unlink` | Remove evidence from a record (reviewers). History keeps the old link. |
 | POST | `/api/records/:id/relink` | Move the record to another door or room. |
 | POST | `/api/records/:id/submit` | Check the draft is complete and log the submission. |
+| GET | `/api/alerts` | The signed-in person's alerts (all projects), new first, and `unread`. `?unread=1&limit=` |
+| POST | `/api/alerts/read` | `{ids?}`: mark those alerts read, or all when `ids` is left out. |
+| POST | `/api/tts` | `{text}` -> MP3 in Safi's voice (Fish Audio). 503 when no voice service is set up: use the device's voice. |
 | POST | `/api/projects/:p/agent` | One turn with the agent: `{text}` typed, or `{voiceEvidenceId, photoEvidenceId?, qrCode?}` from the glasses; `newSession: true` for a new visit. Returns `{message: {speak, display?}, transcript?, state, toolCalls, sessionId}`. |
 | POST | `/api/projects/:p/voice` | Phase 2 fixed commands (capture / ask / answer), kept as a fallback without the model. |
 | POST | `/api/projects/:p/voice` | One voice turn from the glasses (phase 2): `{mode: capture\|ask\|answer, voiceEvidenceId, photoEvidenceId?, locationId, assetId?, recordClientId?, recordId?}`. Transcribes the saved voice note (Whisper), then creates the draft / answers the question / fills the missing field. Returns `{transcript, intent, message: {speak, display}, recordId?, missingFields?}`. |
@@ -128,4 +131,6 @@ New project from the GitHub repo, **Root Directory** `apps/web`. Add the environ
 `DATABASE_URL` (transaction pooler, port 6543), `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`,
 and (recommended, for dashboard sign-in) `SUPABASE_ANON_KEY`. For voice and the agent:
 `OPENAI_API_KEY` and `AI_GATEWAY_API_KEY` (optional `AGENT_MODEL`).
+Safi's voice: `FISH_API_KEY`. Alert emails: `RESEND_API_KEY` (and `ALERTS_FROM` if the sender is not
+`SafeSight <alerts@safesight.ca>`); without it, alerts show only in the app.
 Then `API_URL=https://<your-app>.vercel.app npm run smoke` from your computer.

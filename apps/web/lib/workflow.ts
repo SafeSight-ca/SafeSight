@@ -45,6 +45,8 @@ export interface WorkflowDefinition {
   statuses: Record<string, { label: string; phase: Phase }>;
   transitions: Transition[];
   review: { required_role?: Role; on_submit: 'queue' | 'file' };
+  /** A record matching this is urgent: every supervisor is alerted at once (for example risk_level "high"). */
+  urgent_when?: { field: string; values: string[] };
 }
 
 /** Reviewers and admins may act for any reviewer step. */

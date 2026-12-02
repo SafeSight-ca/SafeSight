@@ -1,10 +1,12 @@
 {
   "$schema": "./workflow.schema.json",
   "workflow": "safety_observation",
-  "version": 1,
+  "version": 2,
   "title": "Safety observation",
   "description": "An unsafe condition or unsafe act seen on site that could hurt someone (for example an open edge, a blocked exit, a missing guardrail). Not about repairing the built work. May be in a room without any door or asset.",
   "capture_first": true,
+
+  "urgent_when": { "field": "risk_level", "values": ["high"] },
 
   "required_fields": ["location", "description", "photo", "hazard_type", "risk_level"],
 
