@@ -1,7 +1,7 @@
-/** Safi's voice: Fish Audio (Safi's own voice) when set up, else OpenAI, else the device voice. */
+/** Safi's voice: Fish Audio (Avery, Safi's own voice) when the key is set, else the device voice. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { MAX_SPEECH_CHARS, speakerFromEnv } from '../lib/voice/speech';
+import { MAX_SPEECH_CHARS, SAFI_VOICE_ID, speakerFromEnv } from '../lib/voice/speech';
 
 function fakeFetch() {
   const calls: Array<{ url: string; headers: Record<string, string>; body: Record<string, unknown> }> = [];
@@ -13,25 +13,22 @@ function fakeFetch() {
   return { calls, restore: () => { globalThis.fetch = real; } };
 }
 
-test('which voice: Fish Audio with Safi\'s voice id first, then OpenAI, else none', () => {
-  assert.equal(speakerFromEnv({ FISH_API_KEY: 'f', SAFI_VOICE_ID: 'v', OPENAI_API_KEY: 'o' })?.name, 'fish');
-  assert.equal(speakerFromEnv({ FISH_API_KEY: 'f', OPENAI_API_KEY: 'o' })?.name, 'openai', 'a Fish key without the voice id is not enough');
+test('Fish Audio with Avery when the key is set; nothing else (the device speaks)', () => {
+  assert.equal(speakerFromEnv({ FISH_API_KEY: 'f' })?.name, 'fish');
+  assert.equal(speakerFromEnv({ OPENAI_API_KEY: 'o' }), null, 'no OpenAI voice');
   assert.equal(speakerFromEnv({}), null);
 });
 
-test('Fish Audio gets the voice id and short text; OpenAI gets the calm Safi delivery', async () => {
+test('Fish Audio gets Avery, short text, MP3', async () => {
   const f = fakeFetch();
   try {
-    const fish = await speakerFromEnv({ FISH_API_KEY: 'fk', SAFI_VOICE_ID: 'avery123' })!.speak('  Saved   in Room 214. ');
-    assert.equal(fish.contentType, 'audio/mpeg');
+    const out = await speakerFromEnv({ FISH_API_KEY: 'fk' })!.speak('  Saved   in Room 214. ');
+    assert.equal(out.contentType, 'audio/mpeg');
     assert.equal(f.calls[0].url, 'https://api.fish.audio/v1/tts');
     assert.equal(f.calls[0].headers.authorization, 'Bearer fk');
-    assert.deepEqual([f.calls[0].body.text, f.calls[0].body.reference_id, f.calls[0].body.format], ['Saved in Room 214.', 'avery123', 'mp3']);
-
-    await speakerFromEnv({ OPENAI_API_KEY: 'ok' })!.speak('x'.repeat(MAX_SPEECH_CHARS + 50));
-    assert.match(f.calls[1].url, /\/audio\/speech$/);
-    assert.equal(f.calls[1].body.model, 'gpt-4o-mini-tts');
-    assert.match(String(f.calls[1].body.instructions), /Safi.*calm/);
-    assert.equal(String(f.calls[1].body.input).length, MAX_SPEECH_CHARS, 'long text is cut');
+    assert.deepEqual([f.calls[0].body.text, f.calls[0].body.reference_id, f.calls[0].body.format], ['Saved in Room 214.', SAFI_VOICE_ID, 'mp3']);
+    await speakerFromEnv({ FISH_API_KEY: 'fk', SAFI_VOICE_ID: 'other' })!.speak('x'.repeat(MAX_SPEECH_CHARS + 50));
+    assert.equal(f.calls[1].body.reference_id, 'other');
+    assert.equal(String(f.calls[1].body.text).length, MAX_SPEECH_CHARS, 'long text is cut');
   } finally { f.restore(); }
 });

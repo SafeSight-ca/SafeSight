@@ -173,8 +173,7 @@ reports, labels, records or warnings. On the glasses Safi says its name only whe
 greets someone at the start of a visit; no jokes or emoji, and when someone may be in danger the
 action comes first, in plain words (`lib/agent/prompt.ts`). Images: `apps/web/public/safi/`.
 
-**Safi's voice.** `POST /api/tts { text }` returns MP3 (`lib/voice/speech.ts`): Fish Audio with
-Safi's own voice when `FISH_API_KEY` and `SAFI_VOICE_ID` are set, else OpenAI `gpt-4o-mini-tts`
-with a calm, warm delivery (OpenAI plans to retire that model on January 6, 2027), else 503 and
-the device speaks. The dashboard's "Read replies aloud" uses it; the iPhone app should too
-(it uses the robotic iOS voice today).
+**Safi's voice.** `POST /api/tts { text }` returns MP3 from Fish Audio in Safi's voice (Avery,
+`ba875f2fb2ea4a4e9b175821014984b6`, as in the YouTube videos) when `FISH_API_KEY` is set
+(`lib/voice/speech.ts`); otherwise 503 and the device speaks. The dashboard's "Read replies aloud"
+uses it; the iPhone app should too (it uses the iOS voice today).
