@@ -1,7 +1,7 @@
 // Phase 4 check against a running API (local or Vercel), with the REAL model:
 // typed turns, then a recorded voice note + photo, exactly like the glasses will send.
 //   npm run dev   (in another terminal)   then:   npm run smoke:agent
-//   API_URL=https://safe-sight-kappa.vercel.app npm run smoke:agent
+//   API_URL=https://app.safesight.ca npm run smoke:agent
 // Needs SUPABASE_URL, SUPABASE_ANON_KEY, seed/.demo-users.json, and on the server
 // AI_GATEWAY_API_KEY and OPENAI_API_KEY.
 import { readFileSync } from 'node:fs';

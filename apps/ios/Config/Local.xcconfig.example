@@ -10,7 +10,7 @@ SAFESIGHT_BUNDLE_ID = ca.safesight.field.khashayar
 // The SafeSight API. Default: the Vercel deployment (works on any network).
 // To use your Mac on the same Wi-Fi instead (npm run dev:lan), use its IP, e.g.
 //   API_BASE_URL = http:/$()/192.168.1.20:3000
-API_BASE_URL = https:/$()/safe-sight-kappa.vercel.app
+API_BASE_URL = https:/$()/app.safesight.ca
 
 // Supabase project URL and the PUBLISHABLE key (never the secret key)
 SUPABASE_URL = https:/$()/lduwmrnztiepcqmwacir.supabase.co

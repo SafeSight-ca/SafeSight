@@ -40,7 +40,7 @@ you to trust the developer: iPhone Settings > General > VPN & Device Management.
 
 ## Where the API runs
 
-**Option B is already set up:** `https://safe-sight-kappa.vercel.app` (the default in
+**Option B is already set up:** `https://app.safesight.ca` (the default in
 `Local.xcconfig.example`). It redeploys on every push to `main`.
 
 **Option A, your Mac.** iPhone and Mac on the same Wi-Fi. On the Mac, in the
@@ -49,7 +49,7 @@ IP in System Settings > Wi-Fi > Details, and set `API_BASE_URL = http:/$()/<that
 University Wi-Fi (eduroam) often blocks phone-to-laptop traffic. If the app says "Can't
 reach the SafeSight server", turn on your iPhone's Personal Hotspot and join it from the Mac.
 
-**Option B, Vercel (works anywhere).** `API_BASE_URL = https:/$()/safe-sight-kappa.vercel.app`
+**Option B, Vercel (works anywhere).** `API_BASE_URL = https:/$()/app.safesight.ca`
 
 The server needs `OPENAI_API_KEY` in `.env` for speech-to-text.
 
