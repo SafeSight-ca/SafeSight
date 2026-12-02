@@ -63,7 +63,15 @@ export function AssistantChat({ projectId, rooms, initialLines, initialState }: 
   const [photoUrl, setPhotoUrl] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [recording, setRecording] = useState(false);
-  const [speakAloud, setSpeakAloud] = useState(false);
+  // On by default. If the person turns it off, that choice is kept on this browser.
+  const [speakAloud, setSpeakAloudState] = useState(true);
+  useEffect(() => {
+    try { if (localStorage.getItem('safi.readAloud') === 'off') setSpeakAloudState(false); } catch { /* storage blocked: keep the default */ }
+  }, []);
+  const setSpeakAloud = (on: boolean) => {
+    setSpeakAloudState(on);
+    try { localStorage.setItem('safi.readAloud', on ? 'on' : 'off'); } catch { /* storage blocked */ }
+  };
   const [fresh, setFresh] = useState(false);
   const recorder = useRef<MediaRecorder | null>(null);
   const chunks = useRef<Blob[]>([]);
