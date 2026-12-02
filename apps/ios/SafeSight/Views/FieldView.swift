@@ -50,10 +50,17 @@ struct FieldView: View {
           Button("Start") { Task { await field.startGlasses() } }
         case .ready:
           Button("Stop", role: .destructive) { glasses.disconnect() }
+        case .connecting:
+          // Stuck while starting: Stop lets the wearer try again.
+          HStack { ProgressView(); Button("Stop", role: .destructive) { glasses.disconnect() } }
         default:
           ProgressView()
         }
       }
+      if let note = glasses.cameraNote {
+        Text(note).font(.footnote).foregroundStyle(.secondary)
+      }
+      LabeledContent("Photos", value: glasses.photoReady ? "Ready" : "Not ready")
       LabeledContent("Microphone", value: field.micName)
       LabeledContent("Capture button", value: glasses.buttonsAvailable ? "Press = capture · double = ask" : "Not available: use the buttons below")
     }

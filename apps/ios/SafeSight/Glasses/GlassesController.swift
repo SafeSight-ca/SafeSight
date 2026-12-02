@@ -11,10 +11,12 @@ import Observation
 ///   2. Register the app with Meta AI once (`startRegistration`). With Developer Mode
 ///      on in the Meta AI app, no Developer Center app ID is needed.
 ///   3. `createSession(deviceSelector:)` -> `start()` -> wait for `.started`.
-///   4. Camera: a cold camera only wakes when a child asks, and a standalone Photo cannot
-///      do the asking. So a tiny video stream is started to wake the sensor, Photo is
-///      started once frames flow, and the stream is stopped once Photo is `.started`.
-///      Stream and Photo cannot run at the same time.
+///   4. Camera: `addCamera` on the started session, then a small video stream (low
+///      resolution, few frames). While it streams, `stream.capturePhoto(format: .jpeg)` takes a
+///      still and delivers it on `stream.photoDataPublisher` (the in-stream photo path in
+///      Meta's CameraAccess sample and camera-streaming guide; the standalone `camera.photo`
+///      path is experimental, needs Developer Center camera approval, and cannot share the
+///      sensor with a running stream, so it is not used).
 ///   5. Inputs (experimental): the capture button arrives as `.capture(press, source, _)`.
 @MainActor
 @Observable
@@ -37,12 +39,13 @@ final class GlassesController {
   }
 
   enum GlassesError: LocalizedError {
-    case notReady, cameraPermission, timeout, captureFailed(String)
+    case notReady, cameraPermission, timeout, busy, captureFailed(String)
     var errorDescription: String? {
       switch self {
       case .notReady: return "The glasses camera is not ready yet."
       case .cameraPermission: return "Camera access for SafeSight is off in the Meta AI app."
       case .timeout: return "The photo did not arrive from the glasses."
+      case .busy: return "The glasses are still busy with the last photo. Try again."
       case .captureFailed(let why): return "Photo failed: \(why)"
       }
     }
@@ -52,6 +55,8 @@ final class GlassesController {
   private(set) var registrationState: RegistrationState
   private(set) var hasGlasses = false
   private(set) var photoReady = false
+  /// What the glasses camera is doing, for the screen ("Camera waiting for the glasses" ...).
+  private(set) var cameraNote: String?
   private(set) var buttonsAvailable = false
 
   /// Called on the main actor when the wearer presses the capture button.
@@ -64,7 +69,6 @@ final class GlassesController {
   private var cameraTokens = ListenerTokenBag()
   private var inputsTask: Task<Void, Never>?
   private var pendingPhoto: CheckedContinuation<Data, Error>?
-  private var photoStartRequested = false
   private var watchers: [Task<Void, Never>] = []
 
   init(wearables: any WearablesInterface = Wearables.shared) {
@@ -156,7 +160,7 @@ final class GlassesController {
     sessionTokens = ListenerTokenBag()
     cameraTokens = ListenerTokenBag()
     photoReady = false
-    photoStartRequested = false
+    cameraNote = nil
     buttonsAvailable = false
     failPendingPhoto(GlassesError.notReady)
     updateStatusFromRegistration()
@@ -176,7 +180,7 @@ final class GlassesController {
       inputsTask?.cancel()
       inputsTask = nil
       photoReady = false
-      photoStartRequested = false
+      cameraNote = nil
       buttonsAvailable = false
       failPendingPhoto(GlassesError.notReady)
       status = .stopped
@@ -185,62 +189,77 @@ final class GlassesController {
     }
   }
 
-  // MARK: Camera: wake with a small stream, then hand the sensor to Photo
+  // MARK: Camera: a small stream; photos are taken from it
 
   private func attachCameraIfNeeded() {
     guard camera == nil, let session else { return }
+    // Low resolution and few frames: the stream only keeps the camera ready for stills,
+    // and costs little battery and Bluetooth/Wi-Fi bandwidth. Valid rates: 2, 7, 15, 24, 30.
     let config = StreamConfiguration(videoCodec: VideoCodec.hvc1, resolution: StreamingResolution.low, frameRate: 7)
-    guard let newCamera = try? session.addCamera(config: config) else {
-      status = .failed("The glasses camera would not start.")
-      return
-    }
-    camera = newCamera
-    let photo = newCamera.photo
+    do {
+      guard let newCamera = try session.addCamera(config: config) else {
+        status = .failed("The glasses camera would not start. Press Stop, then Start.")
+        return
+      }
+      camera = newCamera
+      let stream = newCamera.stream
 
-    photo.statePublisher.listen { [weak self] state in
-      Task { @MainActor in
-        guard let self else { return }
-        switch state {
-        case .started:
-          self.photoReady = true
-          self.status = .ready
-          // The stream has done its job (waking the sensor). Photo needs the sensor alone.
-          self.camera?.stream.stop()
-        case .stopped, .stopping:
-          self.photoReady = false
-          self.photoStartRequested = false
-          self.failPendingPhoto(GlassesError.notReady)
-        default:
-          break
+      // Subscribe before start() so no state change is missed.
+      stream.statePublisher.listen { [weak self] state in
+        Task { @MainActor in self?.streamStateChanged(state) }
+      }.store(in: cameraTokens)
+
+      stream.photoDataPublisher.listen { [weak self] photo in
+        let data = photo.data
+        Task { @MainActor in self?.resolvePendingPhoto(data) }
+      }.store(in: cameraTokens)
+
+      stream.errorPublisher.listen { [weak self] error in
+        let why = error.localizedDescription
+        Task { @MainActor in
+          guard let self else { return }
+          self.cameraNote = why
+          self.failPendingPhoto(GlassesError.captureFailed(why))
         }
-      }
-    }.store(in: cameraTokens)
+      }.store(in: cameraTokens)
 
-    photo.photoDataPublisher.listen { [weak self] capture in
-      let data = capture.imageData
-      Task { @MainActor in self?.resolvePendingPhoto(data) }
-    }.store(in: cameraTokens)
-
-    photo.errorPublisher.listen { [weak self] error in
-      Task { @MainActor in self?.failPendingPhoto(GlassesError.captureFailed(String(describing: error))) }
-    }.store(in: cameraTokens)
-
-    newCamera.stream.statePublisher.listen { [weak self] state in
-      Task { @MainActor in
-        guard let self, state == .streaming, !self.photoStartRequested else { return }
-        // Frames prove the sensor is awake: now Photo can start.
-        self.photoStartRequested = true
-        self.camera?.photo.start()
-      }
-    }.store(in: cameraTokens)
-
-    newCamera.stream.start()
+      cameraNote = "Starting the glasses camera…"
+      stream.start()
+    } catch {
+      camera = nil
+      status = .failed("The glasses camera would not start: \(error.localizedDescription)")
+    }
   }
 
-  /// Takes one still photo on the glasses and returns the image bytes (JPEG or HEIC).
+  private func streamStateChanged(_ state: StreamState) {
+    switch state {
+    case .streaming:
+      photoReady = true
+      cameraNote = nil
+      status = .ready
+    case .waitingForDevice:
+      photoReady = false
+      cameraNote = "Camera waiting for the glasses (open the arms and put them on)."
+    case .paused:
+      // Paused briefly, for example while a photo is taken: keep what we have.
+      break
+    case .stopped:
+      // The stream ended on its own (error, glasses off): detach the camera so Start can add it again.
+      photoReady = false
+      camera?.stop()
+      camera = nil
+      cameraTokens = ListenerTokenBag()
+      failPendingPhoto(GlassesError.notReady)
+      if session != nil { cameraNote = cameraNote ?? "The glasses camera stopped. Press Stop, then Start." }
+    default:
+      break // starting, stopping
+    }
+  }
+
+  /// Takes one still photo on the glasses and returns the image bytes (JPEG).
   func capturePhoto() async throws -> Data {
-    guard photoReady, let photo = camera?.photo else { throw GlassesError.notReady }
-    failPendingPhoto(GlassesError.captureFailed("a new photo was requested"))
+    guard photoReady, let stream = camera?.stream else { throw GlassesError.notReady }
+    guard pendingPhoto == nil else { throw GlassesError.busy }
     let timeout = Task { @MainActor [weak self] in
       try? await Task.sleep(for: .seconds(15))
       if !Task.isCancelled { self?.failPendingPhoto(GlassesError.timeout) }
@@ -248,8 +267,10 @@ final class GlassesController {
     defer { timeout.cancel() }
     return try await withCheckedThrowingContinuation { continuation in
       pendingPhoto = continuation
-      // Large (1080p class) keeps the Bluetooth transfer to a few seconds. Use .full for 12 MP.
-      photo.capturePhoto(resolution: .large, quality: .high)
+      // false: the capture did not start (another one is in flight), so no photo will come.
+      if !stream.capturePhoto(format: .jpeg) {
+        failPendingPhoto(GlassesError.busy)
+      }
     }
   }
 

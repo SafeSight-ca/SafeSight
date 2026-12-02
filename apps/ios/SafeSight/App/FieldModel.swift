@@ -132,7 +132,13 @@ final class FieldModel {
     var photoTask: Task<Data?, Never>?
     if glasses.photoReady {
       phase = .takingPhoto
-      photoTask = Task { try? await self.glasses.capturePhoto() }
+      photoTask = Task {
+        do { return try await self.glasses.capturePhoto() } catch {
+          // Say why, instead of silently saving the note without a photo.
+          self.errorMessage = "No photo this time: \(error.localizedDescription)"
+          return nil
+        }
+      }
     }
     // Speech is not required here: a photo with a silent note is still saved, and the
     // server answers with one question ("What is wrong?").
