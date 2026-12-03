@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { prepareUpload, saveEvidence, sendTurn } from '@/app/p/[projectId]/assistant/actions';
 import type { AgentState } from '@/lib/agent/session';
+import { track } from '@/lib/analytics';
 
 export interface ChatLine {
   who: 'you' | 'agent';
@@ -30,6 +31,7 @@ async function upload(projectId: string, blob: Blob, contentType: string, kind: 
   if (!put.ok) throw new Error(`upload failed (${put.status})`);
   const saved = await saveEvidence({ projectId, clientId: prep.clientId, fileRef: prep.fileRef, contentType, kind });
   if (!saved.ok) throw new Error(saved.message);
+  track('evidence_saved', { evidence_kind: kind });
   return saved.evidenceId;
 }
 
@@ -92,6 +94,9 @@ export function AssistantChat({ projectId, rooms, initialLines, initialState }: 
   }
 
   async function turn(input: { text?: string; voice?: { blob: Blob; type: string }; qrCode?: string; label?: string }) {
+    const started = performance.now();
+    const inputMode = input.voice ? 'voice' : input.qrCode ? 'qr' : 'text';
+    track('assistant_turn_started', { input_mode: inputMode });
     const shownPhoto = photoUrl;
     const youText = input.label ?? input.text ?? '';
     setLines((l) => [...(fresh ? [] : l), ...(youText || shownPhoto ? [{ who: 'you' as const, text: youText, photo: shownPhoto ?? undefined }] : [])]);
@@ -112,10 +117,16 @@ export function AssistantChat({ projectId, rooms, initialLines, initialState }: 
       const out = await sendTurn({ projectId, text: input.text, photoEvidenceId, voiceEvidenceId, qrCode: input.qrCode, newSession: fresh || undefined });
       setFresh(false);
       if (!out.ok) {
+        track('$exception', { error_code: 'assistant_failed' });
         setLines((l) => [...l, { who: 'agent', text: out.message, problem: true }]);
         return;
       }
       setState(out.state);
+      track('assistant_turn_completed', { input_mode: inputMode, duration_ms: performance.now() - started });
+      const completedTools = new Set(out.tools.filter((tool) => tool.ok).map((tool) => tool.tool));
+      if (completedTools.has('draft_record')) track('report_started');
+      if (completedTools.has('submit_for_review')) track('report_submitted');
+      if (out.degraded) track('$exception', { error_code: 'assistant_unavailable' });
       setLines((l) => {
         const next = [...l];
         // A voice turn: show what speech-to-text heard as the worker's words.
@@ -125,6 +136,7 @@ export function AssistantChat({ projectId, rooms, initialLines, initialState }: 
       });
       if (speakAloud) void say(out.speak);
     } catch (e) {
+      track('$exception', { error_code: 'assistant_failed' });
       setLines((l) => [...l, { who: 'agent', text: (e as Error).message, problem: true }]);
     } finally {
       setBusy(null);

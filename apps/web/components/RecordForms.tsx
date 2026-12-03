@@ -3,6 +3,7 @@
 import { useActionState, useState } from 'react';
 import { acceptSuggestion, decide, editRecord, relink, removeEvidence, type FormState } from '@/app/actions';
 import { eventButton, REQUIRE_LABEL } from '@/lib/labels';
+import { track } from '@/lib/analytics';
 
 const idle: FormState = { ok: true, message: '' };
 const Msg = ({ s }: { s: FormState }) => (s.message ? <div className={`msg ${s.ok ? 'ok' : 'err'}`}>{s.message}</div> : null);
@@ -36,6 +37,8 @@ function DecisionForm({ recordId, t, members, open, defaultAssignee, onDone }: {
   // The parent shows the result: this form is gone once the status moves on.
   const [state, action, pending] = useActionState(async (prev: FormState, form: FormData) => {
     const r = await decide(prev, form);
+    if (r.ok) track('record_decision_completed', { action: t.event });
+    else track('$exception', { error_code: 'decision_failed' });
     if (r.ok) onDone(`${eventButton(t.event)}: done. The record is now “${t.toLabel}”.`);
     return r;
   }, idle);
