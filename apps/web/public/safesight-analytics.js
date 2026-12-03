@@ -5,6 +5,8 @@
   if (!['safesight.ca', 'www.safesight.ca', 'app.safesight.ca'].includes(host) ||
       navigator.doNotTrack === '1' || navigator.globalPrivacyControl === true) return;
   var surface = host === 'app.safesight.ca' ? 'app' : 'website';
+  function health(key, value) { if (document.documentElement) document.documentElement.setAttribute('data-analytics-' + key, value); }
+  health('version', '20261203');
   var events = new Set(['$pageview', '$exception', 'app_opened', 'contact_clicked',
     'inquiry_prepared', 'inquiry_copied', 'inquiry_downloaded', 'inquiry_email_opened',
     'sign_in_started', 'assistant_turn_started', 'assistant_turn_completed',
@@ -31,6 +33,7 @@
   // Rebuild properties from an allowlist, including SDK-generated properties.
   function filter(event) {
     if (!event || !events.has(event.event)) return null;
+    health('filtered', 'true');
     var raw = event.properties || {};
     var safe = { surface: surface, page: page(), $current_url: window.location.origin + page(),
       $pathname: page(), $host: host, $title: surface === 'app' ? 'SafeSight app' : 'SafeSight website',
@@ -74,15 +77,20 @@
       capture_heatmaps: false, capture_performance: false, capture_exceptions: false,
       disable_session_recording: true, disable_surveys: true,
       advanced_disable_feature_flags: true, respect_dnt: true, before_send: filter
+      , request_batching: false, loaded: function () { health('ready', 'true'); },
+      on_request_error: function (response) { health('request-error', String(response.status || 'unknown')); }
     }, 'posthog']);
     var script = document.createElement('script');
     script.src = 'https://us-assets.i.posthog.com/static/array.js';
     script.async = true;
     script.crossOrigin = 'anonymous';
+    script.onload = function () { health('sdk-loaded', 'true'); };
+    script.onerror = function () { health('sdk-loaded', 'blocked'); };
     document.head.appendChild(script);
   }
   function capture(name, properties) {
     if (!events.has(name)) return;
+    health('queued', 'true');
     try { window.posthog.capture(name, properties || {}); } catch (_) { /* Analytics cannot interrupt work. */ }
   }
   window.addEventListener('safesight:analytics', function (event) {
