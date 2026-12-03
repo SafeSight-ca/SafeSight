@@ -34,7 +34,8 @@
     var raw = event.properties || {};
     var safe = { surface: surface, page: page(), $current_url: window.location.origin + page(),
       $pathname: page(), $host: host, $title: surface === 'app' ? 'SafeSight app' : 'SafeSight website',
-      $process_person_profile: false };
+      $process_person_profile: false, $epp: false, $cookieless_mode: true,
+      token: 'phc_rfkckTUCYKfyCj79cDn8oEZaK9tGKcWBf8eRK7yCeP7g' };
     ['distinct_id', '$device_id', '$session_id', '$window_id', '$lib', '$lib_version',
       '$browser', '$browser_version', '$os', '$device_type', '$is_identified'].forEach(function (key) {
       if (typeof raw[key] === 'string' || typeof raw[key] === 'boolean') safe[key] = raw[key];
@@ -52,7 +53,10 @@
       safe.$exception_list = [{ type: 'SafeSightClientError', value: code, mechanism: { handled: true, synthetic: true } }];
       safe.$exception_fingerprint = surface + ':' + page() + ':' + code;
     }
-    return Object.assign({}, event, { properties: safe });
+    var result = { event: event.event, properties: safe };
+    if (event.uuid) result.uuid = event.uuid;
+    if (event.timestamp) result.timestamp = event.timestamp;
+    return result;
   }
   // PostHog's documented asynchronous snippet queue, limited to capture.
   var sdk = window.posthog;
