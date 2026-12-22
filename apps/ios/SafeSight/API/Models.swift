@@ -146,4 +146,18 @@ struct AgentResponse: Decodable {
   let message: SpokenMessage
   /// The model failed: the evidence is still saved, and the reply says so.
   let degraded: Bool?
+  /// Watch mode (the safety watch) is on for this person after this turn.
+  let watch: Bool?
 }
+
+/// Watch mode for the signed-in person (GET/POST /api/projects/:p/watch-mode).
+struct WatchMode: Decodable {
+  /// A project admin allowed it.
+  let allowed: Bool
+  /// This person's own switch.
+  let mine: Bool
+  /// What counts: allowed and switched on.
+  let on: Bool
+}
+
+struct WatchModeRequest: Encodable { let on: Bool }

@@ -35,6 +35,15 @@ final class APIClient {
     try await send("POST", "/api/projects/\(projectId)/agent", body: body)
   }
 
+  /// Watch mode (the safety watch) for this person.
+  func watchMode(projectId: String) async throws -> WatchMode {
+    try await send("GET", "/api/projects/\(projectId)/watch-mode")
+  }
+
+  func setWatchMode(projectId: String, on: Bool) async throws -> WatchMode {
+    try await send("POST", "/api/projects/\(projectId)/watch-mode", body: WatchModeRequest(on: on))
+  }
+
   /// Safi's voice for a reply (MP3), from the same voice service as the dashboard.
   /// nil when the server has no voice set up (503): the phone's own voice is used.
   func speech(_ text: String) async throws -> Data? {

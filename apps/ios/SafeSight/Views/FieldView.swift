@@ -73,6 +73,18 @@ struct FieldView: View {
         ? (field.useSafi ? "Press = photo + talk · double = talk" : "Press = capture · double = ask")
         : "Not available: use the buttons below")
       Toggle("Talk to Safi (full assistant)", isOn: $field.useSafi)
+      if field.useSafi {
+        Toggle(isOn: Binding(get: { field.watchOn }, set: { on in Task { await field.setWatch(on) } })) {
+          VStack(alignment: .leading, spacing: 2) {
+            Text("Safety watch")
+            Text(field.watchAllowed
+                 ? "Safi tells you about a possible hazard in your photos. She can miss things."
+                 : "Not allowed on this project yet. A project admin decides.")
+              .font(.caption).foregroundStyle(.secondary)
+          }
+        }
+        .disabled(!field.watchAllowed && !field.watchOn)
+      }
     }
   }
 
@@ -104,6 +116,12 @@ struct FieldView: View {
               .font(.title3.weight(.semibold))
             Text(field.phase == .idle ? "Safi · Ready" : "Safi · \(field.phase.label)")
               .font(.footnote).foregroundStyle(.secondary)
+            if field.useSafi {
+              // Always on screen, so nobody thinks Safi is watching when she is not.
+              Label(field.watchOn ? "Safety watch: On" : "Safety watch: Off", systemImage: field.watchOn ? "eye.fill" : "eye.slash")
+                .font(.footnote.weight(field.watchOn ? .semibold : .regular))
+                .foregroundStyle(field.watchOn ? Color.primary : Color.secondary)
+            }
           }
           .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -125,7 +143,7 @@ struct FieldView: View {
       .padding(.vertical, 4)
     } footer: {
       if field.useSafi {
-        Text("Photo + talk: say what is wrong, or \"check this area\". Talk: \"I'm in Room 214\", \"What do I need to do today?\", \"Start the safety walk\", \"The repair on D214A is done\". When Safi asks a question, just answer.")
+        Text("Photo + talk: say what is wrong, or \"check this area\". Talk: \"I'm in Room 214\", \"What do I need to do today?\", \"Start the safety walk\", \"The repair on D214A is done\". When Safi asks a question, just answer. \"Watch mode on\" turns on the safety watch.")
       } else {
         Text("Capture: takes a photo, then tell Safi what is wrong. Ask: \"What is still open here?\" or \"What do I need to do here?\"")
       }

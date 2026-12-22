@@ -9,6 +9,9 @@ import { situation, type RecordType, type Situation } from './prompt';
 import { getRun } from '../services/checklists';
 import type { WorkflowDefinition } from '../workflow';
 import { agentTools, type ToolCallLog } from './tools';
+import { quickHazards } from '../services/hazards';
+import { watchPick, watchStatus, type WatchStatus } from '../services/watch-mode';
+import { HAZARD_TYPES } from '../hazards/findings';
 
 /** Haiku: fast enough for voice (about 2 s a turn) and 20x cheaper than Sonnet. Switch with AGENT_MODEL (an AI Gateway id). */
 export const DEFAULT_AGENT_MODEL = 'anthropic/claude-haiku-5.5';
@@ -35,6 +38,8 @@ export interface AgentTurnResult {
   toolCalls: ToolCallLog[];
   /** The model failed: the evidence is still saved, the reply says so. */
   degraded?: boolean;
+  /** Watch mode is on for this person (after this turn): the phone shows "Safety watch: On". Left out when the turn did not run. */
+  watch?: boolean;
 }
 
 /**
@@ -59,7 +64,8 @@ export async function runAgentTurn(userCtx: Ctx, input: AgentTurnInput): Promise
       type: d.workflow, title: d.title, description: d.description, required: d.required_fields,
       fields: Object.fromEntries(Object.entries(d.fields ?? {}).map(([k, f]) => [k, { label: f.label, type: f.type, options: f.options }])),
     }));
-    return { role, userName: p?.user_name ?? 'the worker', projectName: p?.project_name ?? '', recordTypes };
+    const watch = await watchStatus(tx, input.projectId, ctx.userId);
+    return { role, userName: p?.user_name ?? 'the worker', projectName: p?.project_name ?? '', recordTypes, watch };
   });
 
   const session = await loadSession(ctx, input.projectId, { fresh: input.newSession });
@@ -102,10 +108,15 @@ export async function runAgentTurn(userCtx: Ctx, input: AgentTurnInput): Promise
   const log: ToolCallLog[] = [];
   const agent = new ToolLoopAgent({
     model: agentModel(),
-    instructions: situation({ recordTypes: who.recordTypes, userName: who.userName, role: who.role, projectName: who.projectName, state, attachments, scannedNow, checklist, now: new Date() }),
+    instructions: situation({ recordTypes: who.recordTypes, userName: who.userName, role: who.role, projectName: who.projectName, state, attachments, scannedNow, checklist, watch: who.watch, now: new Date() }),
     tools: agentTools({ ctx, projectId: input.projectId, state, attachments, text, log, recordTypes: who.recordTypes.map((r) => r.type) }),
     stopWhen: isStepCount(8),
   });
+
+  // Watch mode: the quick look at this turn's photo runs while Safi thinks, so it adds no waiting.
+  const photo = attachments.find((a) => a.kind === 'photo');
+  const watchLook = who.watch.on && photo && !(state.watchAsked ?? []).includes(photo.evidenceId)
+    ? quickHazards(ctx, photo.evidenceId).catch(() => null) : null;
 
   const userMessage: ModelMessage = { role: 'user', content: text || (scannedNow ? `(scanned the QR code of ${scannedNow})` : '(sent a photo without words)') };
   const messages = [...(session.messages ?? []), userMessage];
@@ -133,8 +144,13 @@ export async function runAgentTurn(userCtx: Ctx, input: AgentTurnInput): Promise
   }
   if (doubtAskedBefore && state.pendingStepDoubt === doubtAskedBefore) delete state.pendingStepDoubt;
 
+  let watch: WatchStatus = who.watch;
+  if (log.some((l) => l.tool === 'set_watch_mode' && l.ok)) watch = await watchStatus(ctx.db, input.projectId, ctx.userId);
+  const added = await watchNote({ ctx, projectId: input.projectId, state, watch, photo, look: watchLook, log, reply, degraded });
+  if (added) reply = `${reply} ${added}`;
+
   await saveSession(ctx, { id: session.id, state, messages: degraded ? messages : [...messages, ...newMessages] });
-  return { sessionId: session.id, message: toMessage(reply), state, toolCalls: log, ...(degraded ? { degraded } : {}) };
+  return { sessionId: session.id, message: toMessage(reply), state, toolCalls: log, watch: watch.on, ...(degraded ? { degraded } : {}) };
 }
 
 /** Speech always; display only when it fits a glance (about 40 characters). */
@@ -153,4 +169,53 @@ async function scannedAsset(ctx: Ctx, projectId: string, code: string) {
     const paths = await locationPaths(tx, [a.location_id]);
     return { id: a.id, tag: a.tag, type: a.type, location: { id: a.location_id, name: a.name, path: paths.get(a.location_id) ?? a.name } };
   });
+}
+
+/**
+ * Watch mode, after Safi's reply: at most one possible hazard from this turn's photo,
+ * as a question the worker answers next ("Should I report it?"). When Safi is already
+ * asking something, it waits for a calm moment (a few replies). Returns the words to add.
+ */
+async function watchNote(a: {
+  ctx: Ctx; projectId: string; state: AgentState; watch: WatchStatus; photo?: { evidenceId: string };
+  look: Promise<Awaited<ReturnType<typeof quickHazards>>> | null; log: ToolCallLog[]; reply: string; degraded: boolean;
+}): Promise<string | undefined> {
+  const { state } = a;
+  if (!a.watch.on) { delete state.watchQueued; return undefined; }
+  type Item = NonNullable<AgentState['watchQueued']>['item'];
+  let fresh: { evidenceId: string; item: Item } | undefined;
+  const found = a.look ? await a.look : null;
+  // "Check this area" already read this photo's hazards out: nothing to add.
+  if (found && a.photo && !a.log.some((l) => l.tool === 'check_area')) {
+    // The hazard the worker is reporting themselves is not mentioned again (the second opinion covers it).
+    const skipTypes = a.log.filter((l) => l.tool === 'draft_record' || l.tool === 'update_record')
+      .map((l) => (l.input as { fields?: { hazard_type?: unknown } } | undefined)?.fields?.hazard_type).filter((x): x is string => typeof x === 'string');
+    const pick = await watchPick(a.ctx, { projectId: a.projectId, found, skipTypes });
+    if (pick) fresh = { evidenceId: a.photo.evidenceId, item: { suggestionId: pick.id, hazardType: pick.hazard_type, risk: pick.risk_level, reason: pick.reason } };
+    state.watchAsked = [...(state.watchAsked ?? []), a.photo.evidenceId].slice(-20);
+  }
+  const candidate = fresh ?? state.watchQueued;
+  if (!candidate) return undefined;
+  const busy = a.degraded || !!(state.pendingHazards || state.pendingRepair || state.pendingStepDoubt || state.pendingLocation) || /\?["'”’)]*\s*$/.test(a.reply);
+  if (busy) {
+    if (fresh) state.watchQueued = { ...fresh, turnsLeft: 3 };
+    else if (state.watchQueued) {
+      const left = state.watchQueued.turnsLeft - 1;
+      if (left > 0) state.watchQueued = { ...state.watchQueued, turnsLeft: left }; else delete state.watchQueued;
+    }
+    return undefined;
+  }
+  delete state.watchQueued;
+  // Still waiting for a decision? (A supervisor may have decided it meanwhile.)
+  const [s] = await a.ctx.db.query<{ status: string }>('select status from hazard_suggestions where id = $1', [candidate.item.suggestionId]);
+  if (s?.status !== 'new') return undefined;
+  state.pendingHazards = { evidenceId: candidate.evidenceId, items: [candidate.item], watch: true };
+  const what = candidate.item.reason.trim().replace(/[.!]+$/, '');
+  const label = lowerFirst((HAZARD_TYPES as Record<string, string>)[candidate.item.hazardType] ?? candidate.item.hazardType);
+  return `Also, in your photo I see a possible ${label} hazard: ${lowerFirst(what)}. Should I report it?`;
+}
+
+/** "Open edge" -> "open edge", but "PPE missing" stays. */
+function lowerFirst(s: string) {
+  return /^[A-Z][a-z]/.test(s) ? s.charAt(0).toLowerCase() + s.slice(1) : s;
 }

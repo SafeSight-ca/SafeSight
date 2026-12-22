@@ -14,6 +14,7 @@ import type { AgentState } from './session';
 import { acceptSuggestionByCrew, checkPhoto, crewSaysNo, quickHazards, riskAbove } from '../services/hazards';
 import { HAZARD_TYPES } from '../hazards/findings';
 import { hazardModels } from '../hazards/models';
+import { setMyWatchMode } from '../services/watch-mode';
 
 const hazardLabel = (t: string) => ((HAZARD_TYPES as Record<string, string>)[t] ?? t).toLowerCase();
 
@@ -479,16 +480,35 @@ export function agentTools(t: AgentToolsContext) {
     }),
 
     dismiss_hazard: tool({
-      description: 'The worker said no to a hazard you read out after check_area (not a hazard, already handled...). Leave n out for all of them.',
-      inputSchema: z.object({ n: z.number().int().min(1).max(3).optional(), reason: z.string().optional().describe('Their reason, in a few words') }),
-      execute: guarded(t, 'dismiss_hazard', async ({ n, reason }: { n?: number; reason?: string }) => {
+      description: 'The worker said no to a hazard you read out or asked about (not a hazard, already handled...). Leave n out for all of them. "Later" or "not now": later: true (it waits for the supervisor).',
+      inputSchema: z.object({
+        n: z.number().int().min(1).max(3).optional(), reason: z.string().optional().describe('Their reason, in a few words'),
+        later: z.boolean().optional().describe('true when the worker said later or not now'),
+      }),
+      execute: guarded(t, 'dismiss_hazard', async ({ n, reason, later }: { n?: number; reason?: string; later?: boolean }) => {
         const p = state.pendingHazards;
         if (!p || scratchOf(t).hazardsAsked) return fail('INVALID', 'there is no hazard waiting for an answer');
         delete state.pendingHazards;
+        if (later) return { ok: true, say: 'OK, not now. It stays in the list for your supervisor.' };
         const chosen = n ? p.items.slice(n - 1, n) : p.items;
         let kept = 0;
         for (const h of chosen) if ((await crewSaysNo(ctx, { suggestionId: h.suggestionId, reason })).kept) kept++;
         return { ok: true, ...(kept ? { say: 'OK, not reported. Because it may be high risk, your supervisor will still take a look.' } : { say: 'OK, not reported.' }) };
+      }),
+    }),
+
+    set_watch_mode: tool({
+      description: 'The worker asks to turn Watch mode (the safety watch) on or off ("watch mode on", "stop watching"). While it is on, Safi also mentions a possible hazard she sees in their photos.',
+      inputSchema: z.object({ on: z.boolean() }),
+      execute: guarded(t, 'set_watch_mode', async ({ on }: { on: boolean }) => {
+        const w = await setMyWatchMode(ctx, { projectId, on });
+        if (!w.on) { delete state.watchQueued; if (state.pendingHazards?.watch) delete state.pendingHazards; }
+        return {
+          ok: true, on: w.on,
+          say: w.on
+            ? "Safety watch is on. After your photos, I'll tell you if I see a possible hazard. I can miss things, so keep doing your own checks."
+            : 'Safety watch is off.',
+        };
       }),
     }),
 

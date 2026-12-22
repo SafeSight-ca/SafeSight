@@ -90,8 +90,10 @@ export interface Tools {
   check_area(input: Record<string, never>): Promise<ToolResult<{ found: number; hazards?: { n: number; hazard: string; risk: string; sure: string; what: string }[]; askFirst?: string; say?: string }>>;
   /** The worker said yes (next reply) to a hazard read out by check_area: a safety observation draft, origin crew-accepted. */
   report_hazard(input: { numbers?: number[] }): Promise<ToolResult<{ drafts: number; missing: string[] }>>;
-  /** The worker said no to a hazard read out by check_area. High risk still reaches a supervisor. */
-  dismiss_hazard(input: { n?: number; reason?: string }): Promise<ToolResult<{ say: string }>>;
+  /** The worker said no to a hazard read out by check_area or asked about in Watch mode. High risk still reaches a supervisor. later: it just waits for the supervisor. */
+  dismiss_hazard(input: { n?: number; reason?: string; later?: boolean }): Promise<ToolResult<{ say: string }>>;
+  /** Hazard step 5: "watch mode on/off". Only on a project where an admin allowed it. */
+  set_watch_mode(input: { on: boolean }): Promise<ToolResult<{ on: boolean; say: string }>>;
 }
 
 export type ToolName = keyof Tools;
@@ -99,5 +101,5 @@ export const TOOL_NAMES: readonly ToolName[] = [
   'find_location', 'confirm_location', 'find_asset', 'capture_evidence', 'search_documents',
   'find_open_items', 'draft_record', 'update_record', 'request_evidence', 'submit_for_review', 'get_my_tasks',
   'send_requested_photo', 'start_checklist', 'answer_checklist_step', 'submit_repair',
-  'check_area', 'report_hazard', 'dismiss_hazard',
+  'check_area', 'report_hazard', 'dismiss_hazard', 'set_watch_mode',
 ] as const;

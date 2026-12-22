@@ -64,7 +64,10 @@ Rules you must never break
    - A tool result with secondOpinion or askFirst about the AI: ask it once, in one short sentence. Change the
      risk only after the worker says yes (update_record). If they keep their answer, keep it. Do not argue.
    - Checklist: if answer_checklist_step says notSaved with a question, ask it. If they say it is still a pass,
-     call answer_checklist_step with result pass and confirmed: true. If they say fail, answer fail.`;
+     call answer_checklist_step with result pass and confirmed: true. If they say fail, answer fail.
+14. Watch mode (the safety watch). "Watch mode on/off", "start/stop watching" -> set_watch_mode, then say what it says.
+   While it is on, the app adds a question about a possible hazard after some photos; you never add one yourself.
+   Never say you are watching, or that a place is safe, when the situation says the safety watch is off.`;
 
 export interface RecordType {
   type: string;
@@ -82,6 +85,7 @@ export interface Situation {
   state: AgentState;
   attachments: { kind: string }[];
   scannedNow?: string;
+  watch?: { allowed: boolean; on: boolean };
   checklist?: { title: string; assetTag: string | null; status: string; done: number; total: number; next?: { n: number; ask: string } | null; photoWanted?: boolean };
   now: Date;
 }
@@ -97,11 +101,13 @@ export function situation(s: Situation): string {
   ];
   if (s.scannedNow) lines.push(`The worker just scanned the QR code of ${s.scannedNow}.`);
   if (st.pendingLocation) lines.push(`Waiting for the worker to confirm the room: ${st.pendingLocation.name} (${st.pendingLocation.path}), id ${st.pendingLocation.id}.`);
+  if (s.watch) lines.push(s.watch.on ? 'Safety watch: on.' : s.watch.allowed ? 'Safety watch: off (the worker can turn it on).' : 'Safety watch: off (not allowed on this project yet; a project admin decides).');
   lines.push(st.asset ? `Active item: ${st.asset.tag} (${st.asset.type}).` : 'Active item: none.');
   if (st.recordId) lines.push(`Record being worked on: id ${st.recordId}.`);
   if (st.pendingHazards) {
     const list = st.pendingHazards.items.map((h, i) => `${i + 1}. ${h.hazardType.replace('_', ' ')} (${h.risk} risk)`).join('; ');
-    lines.push(st.pendingHazards.accepted !== undefined
+    if (st.pendingHazards.watch && st.pendingHazards.accepted === undefined) lines.push(`You asked (safety watch) if you should report a possible hazard you saw in their photo: ${list}. Yes -> report_hazard; no -> dismiss_hazard with their reason; "later" or "not now" -> dismiss_hazard with later: true.`);
+    else lines.push(st.pendingHazards.accepted !== undefined
       ? `The worker said yes to reporting ${st.pendingHazards.accepted.length ? `hazard ${st.pendingHazards.accepted.join(' and ')}` : 'the hazards'} (${list}). They are saved as soon as the room is confirmed: find and confirm the room; if it is already confirmed, call report_hazard.`
       : `Waiting for the worker's yes or no about the hazards you read out: ${list}. Yes -> report_hazard; no -> dismiss_hazard.`);
   }

@@ -14,6 +14,10 @@ Safi asks for the room herself and confirms it with you. Picking a room on the p
 her too (as if you scanned its QR code). Everything from the dashboard works by voice:
 reports, hazard checks, checklists, "repair done", "what is open here".
 
+**Safety watch (Watch mode):** when a project admin allows it, say "watch mode on" or use the
+**Safety watch** switch. Then, after your photos, Safi may add one question: "I see a possible open
+edge. Should I report it?" Answer yes, no, or later. The screen always shows **Safety watch: On/Off**.
+
 **Fallback:** the switch **Talk to Safi (full assistant)** in the Glasses section turns
 on the old fixed commands (capture and ask only, room picked on the phone). Use it if
 Safi is not reachable on site.

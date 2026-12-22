@@ -28,7 +28,13 @@ export interface AgentState {
     accepted?: number[];
     /** Replies left to confirm the room before the yes is dropped. */
     turnsLeft?: number;
+    /** Safi brought it up herself (Watch mode), after a photo. */
+    watch?: boolean;
   };
+  /** Watch mode: a possible hazard Safi saw while she was asking something else; she mentions it after (a few replies). */
+  watchQueued?: { evidenceId: string; item: { suggestionId: string; hazardType: string; risk: string; reason: string }; turnsLeft: number };
+  /** Watch mode: photos Safi already spoke about (at most one hazard per photo). */
+  watchAsked?: string[];
   /** A checklist "pass" Safi questioned because the AI saw a possible hazard in its photo (next reply only). */
   pendingStepDoubt?: { runId: string; evidenceId: string; note?: string };
 }

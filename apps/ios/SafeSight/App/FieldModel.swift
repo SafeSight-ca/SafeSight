@@ -59,6 +59,10 @@ final class FieldModel {
       if !useSafi && roomId == nil { roomId = rooms.first?.id }
     }
   }
+  /// Watch mode (the safety watch): Safi also mentions a possible hazard after a photo.
+  /// Shown on screen at all times, so nobody thinks Safi is watching when she is not.
+  private(set) var watchAllowed = false
+  private(set) var watchOn = false
   /// A room the worker picked on the phone, to tell Safi with the next turn (as its QR code).
   private var roomToTell: String?
   var assetId: String?
@@ -151,6 +155,27 @@ final class FieldModel {
       if roomId == nil && !useSafi { roomId = rooms.first?.id }
     } catch {
       errorMessage = error.localizedDescription
+    }
+    await loadWatch()
+  }
+
+  /// Reads this person's Watch mode (quietly: an older server simply has none).
+  func loadWatch() async {
+    guard let project, let w = try? await api.watchMode(projectId: project.id) else { watchAllowed = false; watchOn = false; return }
+    watchAllowed = w.allowed
+    watchOn = w.on
+  }
+
+  /// The switch on the phone (the same as "Safi, watch mode on").
+  func setWatch(_ on: Bool) async {
+    guard let project else { return }
+    do {
+      let w = try await api.setWatchMode(projectId: project.id, on: on)
+      watchAllowed = w.allowed
+      watchOn = w.on
+    } catch {
+      errorMessage = error.localizedDescription
+      await loadWatch()
     }
   }
 
@@ -302,6 +327,7 @@ final class FieldModel {
         let code = roomToTell
         let response = try await api.agent(projectId: project.id, AgentRequest(voiceEvidenceId: voiceId, photoEvidenceId: photoId, qrCode: code))
         if code != nil && roomToTell == code { roomToTell = nil }
+        if let w = response.watch { watchOn = w; if w { watchAllowed = true } }
         record(kind: answers == 0 ? (photoData != nil ? "Photo" : "Talk") : "Answer", heard: response.transcript ?? "",
                reply: response.message, photo: photoData.flatMap(UIImage.init(data:)))
         await reply(response.message)
