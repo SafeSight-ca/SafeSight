@@ -10,6 +10,7 @@
 //   MODEL_API     OpenAI-compatible base URL of your model, e.g. http://localhost:8000/v1 (vLLM)
 //                 or http://localhost:11434/v1 (Ollama). Required.
 //   MODEL_NAME    the model name that server knows, e.g. Qwen/Qwen3-VL-8B-Instruct. Required.
+//   MODELS       optional: more model names a request may choose with "model", e.g. a,b
 //   MODEL_KEY     API key for MODEL_API, if it needs one.
 //   PORT          where this server listens (default 8787).
 //   HOST         who can connect (default 127.0.0.1: only this machine).
@@ -54,7 +55,7 @@ const LEVEL_HINT = {
 };
 
 /** Ask the model about one photo; returns the cleaned findings. */
-export async function askModel({ image, contentType = 'image/jpeg', level = 'standard', note }) {
+export async function askModel({ image, contentType = 'image/jpeg', level = 'standard', note, model = env.MODEL_NAME }) {
   if (!env.MODEL_API || !env.MODEL_NAME) throw new Error('Set MODEL_API and MODEL_NAME.');
   const text = [RULES, LEVEL_HINT[level] || '', note ? `The worker said: "${String(note).slice(0, 300)}"` : '', FORMAT]
     .filter(Boolean).join('\n\n');
@@ -62,7 +63,7 @@ export async function askModel({ image, contentType = 'image/jpeg', level = 'sta
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...(env.MODEL_KEY ? { Authorization: `Bearer ${env.MODEL_KEY}` } : {}) },
     body: JSON.stringify({
-      model: env.MODEL_NAME,
+      model,
       temperature: Number(env.TEMPERATURE ?? 0),
       max_tokens: Number(env.MAX_TOKENS ?? 1200),
       messages: [{ role: 'user', content: [
@@ -123,10 +124,12 @@ function serve() {
     let input;
     try { input = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { return send(res, 400, { error: 'send JSON' }); }
     if (typeof input.image !== 'string' || !input.image) return send(res, 400, { error: 'image (base64) is missing' });
+    const allowed = [env.MODEL_NAME, ...(env.MODELS ?? '').split(',').map((m) => m.trim())].filter(Boolean);
+    if (input.model !== undefined && !allowed.includes(input.model)) return send(res, 400, { error: 'this server does not have that model' });
     const t0 = Date.now();
     try {
       const findings = await askModel(input);
-      console.log(`${new Date().toISOString()} ${input.level ?? 'standard'} ${findings.length} finding(s) in ${Date.now() - t0} ms`);
+      console.log(`${new Date().toISOString()} ${input.model ?? env.MODEL_NAME} ${input.level ?? 'standard'} ${findings.length} finding(s) in ${Date.now() - t0} ms`);
       send(res, 200, { findings });
     } catch (e) {
       console.error(`${new Date().toISOString()} failed: ${e.message}`);
