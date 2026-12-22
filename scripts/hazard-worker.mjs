@@ -6,12 +6,13 @@
  *
  *   SAFESIGHT_URL=https://app.safesight.ca \
  *   HAZARD_WORKER_TOKEN=<same value as in Vercel> \
- *   MODEL_URL=http://localhost:8000/check MODEL_NAME=multi-agent-vlm MODEL_VERSION=2026-12 \
+ *   MODEL_URL=http://localhost:8787 MODEL_TOKEN=<its TOKEN> MODEL_NAME=multi-agent-vlm MODEL_VERSION=2026-12 \
  *   node scripts/hazard-worker.mjs [--level deep] [--since-hours 26] [--max 200]
  *
  * Run it every night with cron, for example "0 2 * * * cd ~/SafeSight && node scripts/hazard-worker.mjs".
  * The model server answers POST { image: <base64>, contentType, level } with
  * { findings: [{ hazardType, riskLevel, certainty, reason, box? }] } (see evals/hazards/README.md).
+ * scripts/hazard-model-server.mjs is such a server for any vLLM / Ollama model (docs/hazard-models-on-spark.md).
  * Needs Node 20 or newer. No packages.
  */
 const env = (k, d) => process.env[k] ?? d;
@@ -22,6 +23,7 @@ const base = env('SAFESIGHT_URL', 'https://app.safesight.ca').replace(/\/$/, '')
 const token = env('HAZARD_WORKER_TOKEN');
 const modelUrl = env('MODEL_URL');
 const model = env('MODEL_NAME');
+const modelToken = env('MODEL_TOKEN'); // the TOKEN of scripts/hazard-model-server.mjs, if set
 const version = env('MODEL_VERSION', '1');
 const level = arg('level', env('LEVEL', 'deep'));
 const sinceHours = Number(arg('since-hours', '26'));
@@ -60,7 +62,7 @@ while (done + failed < max) {
       if (!img.ok) throw new Error(`photo download ${img.status}`);
       const image = Buffer.from(await img.arrayBuffer()).toString('base64');
       const res = await fetch(modelUrl, {
-        method: 'POST', headers: { 'content-type': 'application/json' },
+        method: 'POST', headers: { 'content-type': 'application/json', ...(modelToken ? { authorization: `Bearer ${modelToken}` } : {}) },
         body: JSON.stringify({ image, contentType: p.contentType, level }), signal: AbortSignal.timeout(timeoutMs),
       });
       if (!res.ok) throw new Error(`model ${res.status}: ${(await res.text()).slice(0, 200)}`);

@@ -9,7 +9,7 @@ the multi-agent VLM).
 npm run eval:hazards                                  # standard level, photos in evals/hazards/photos
 npm run eval:hazards -- --level fast --limit 50       # the fast model, first 50 photos
 npm run eval:hazards -- --set "D:/data/site-photos"   # another folder with a labels.json
-HAZARD_STANDARD_URL=http://<spark>:8000/check npm run eval:hazards   # a research model
+HAZARD_STANDARD_URL=http://<spark>:8787 HAZARD_MODEL_TOKEN=<its TOKEN> npm run eval:hazards   # a research model
 ```
 
 The models come from the same settings as the app (`apps/web/lib/hazards/models.ts`). With no
@@ -47,6 +47,8 @@ ConstructionSite10K labels into this format; our own site photos are labelled by
 
 A model server for a research model answers `POST { image: <base64>, contentType, level, note? }`
 with `{ "findings": [{ "hazardType", "riskLevel", "certainty", "reason", "box"? }] }`.
+`scripts/hazard-model-server.mjs` turns any vLLM or Ollama vision model into such a server:
+see `docs/hazard-models-on-spark.md`.
 
 ## The overnight check
 
@@ -57,7 +59,7 @@ under **Work → AI suggestions**, and the Today page says how many came from th
 
 ```bash
 SAFESIGHT_URL=https://app.safesight.ca HAZARD_WORKER_TOKEN=<same as in Vercel> \
-MODEL_URL=http://localhost:8000/check MODEL_NAME=multi-agent-vlm MODEL_VERSION=2026-12 \
+MODEL_URL=http://localhost:8787 MODEL_TOKEN=<its TOKEN> MODEL_NAME=multi-agent-vlm MODEL_VERSION=2026-12 \
 node scripts/hazard-worker.mjs            # add to cron: 0 2 * * *
 ```
 
