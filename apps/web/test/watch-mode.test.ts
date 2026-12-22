@@ -165,3 +165,37 @@ test('after many "no"s from this worker, Safi only mentions high risk', async ()
   r = await withModels([edge], () => turn(db, A, 'Photo.', [{ say: 'Saved.' }], { attachments: [{ evidenceId: ph, kind: 'photo' }] }));
   assert.match(r.message.speak, /fall from height hazard/, 'high risk: still mentioned');
 });
+
+test('"Check or record?" -> "check": the photo from the reply before is checked, with no extra Watch mode question', async () => {
+  const db = await newDb();
+  await allow(db);
+  await setMyWatchMode(as(db, A), { projectId: P, on: true });
+  await turn(db, A, '', [{ say: 'Room 216.' }], { qrCode: 'SS-LOC-L2-216' });
+  const ph = await photo(db);
+  const load: Finding = { hazardType: 'struck_by', riskLevel: 'high', certainty: 'likely', reason: 'A heavy pipe hangs over the trench while workers stand close by' };
+  let r = await withModels([load], () => turn(db, A, '', [{ say: 'I have the photo. Do you want me to check this area for hazards, or record it?' }], { attachments: [{ evidenceId: ph, kind: 'photo' }] }));
+  assert.ok(r.state.watchQueued, 'Safi was asking: the hazard waits');
+  r = await withModels([load], () => turn(db, A, 'check', [{ call: [['check_area', {}]] }, { say: '1. Possible struck-by hazard: a heavy pipe hangs over the trench. Should I report it?' }]));
+  assert.equal(r.toolCalls[0].ok, true, 'the photo from the reply before is used');
+  assert.equal(r.message.speak, '1. Possible struck-by hazard: a heavy pipe hangs over the trench. Should I report it?', 'no second question added');
+  assert.equal(r.state.watchQueued, undefined);
+  assert.equal(r.state.pendingHazards?.items.length, 1);
+  r = await turn(db, A, 'Yes.', [{ call: [['report_hazard', {}]] }, { say: 'Reported.' }]);
+  assert.equal(r.toolCalls[0].ok, true);
+  assert.equal(r.message.speak, 'Reported.');
+  // Two replies later the old photo is gone: "check" asks for a new one.
+  await turn(db, A, 'Thanks.', [{ say: 'OK.' }]);
+  r = await turn(db, A, 'Check again.', [{ call: [['check_area', {}]] }, { say: 'Take a new photo.' }]);
+  assert.equal(r.toolCalls[0].code, 'MISSING_FIELDS');
+});
+
+test('the Watch mode sentence keeps "a" small: "hazard: a heavy pipe"', async () => {
+  const db = await newDb();
+  await allow(db);
+  await setMyWatchMode(as(db, A), { projectId: P, on: true });
+  await turn(db, A, '', [{ say: 'Room 216.' }], { qrCode: 'SS-LOC-L2-216' });
+  const ph = await photo(db);
+  const load: Finding = { hazardType: 'struck_by', riskLevel: 'high', certainty: 'likely', reason: 'A heavy concrete pipe is suspended over the trench.' };
+  const r = await withModels([load], () => turn(db, A, 'Photo.', [{ say: 'Saved.' }], { attachments: [{ evidenceId: ph, kind: 'photo' }] }));
+  assert.equal(r.message.speak, 'Saved. Also, in your photo I see a possible struck by hazard: a heavy concrete pipe is suspended over the trench. Should I report it?');
+});

@@ -115,6 +115,9 @@ export async function runAgentTurn(userCtx: Ctx, input: AgentTurnInput): Promise
 
   // Watch mode: the quick look at this turn's photo runs while Safi thinks, so it adds no waiting.
   const photo = attachments.find((a) => a.kind === 'photo');
+  // The latest photo stays at hand for two more replies ("Check or record?" -> "check").
+  if (photo) state.lastPhoto = { evidenceId: photo.evidenceId, turnsLeft: 3 };
+  const lastPhotoBefore = state.lastPhoto;
   const watchLook = who.watch.on && photo && !(state.watchAsked ?? []).includes(photo.evidenceId)
     ? quickHazards(ctx, photo.evidenceId).catch(() => null) : null;
 
@@ -143,6 +146,11 @@ export async function runAgentTurn(userCtx: Ctx, input: AgentTurnInput): Promise
     else delete state.pendingHazards;
   }
   if (doubtAskedBefore && state.pendingStepDoubt === doubtAskedBefore) delete state.pendingStepDoubt;
+
+  if (state.lastPhoto && state.lastPhoto === lastPhotoBefore) {
+    const left = state.lastPhoto.turnsLeft - 1;
+    if (left > 0) state.lastPhoto = { ...state.lastPhoto, turnsLeft: left }; else delete state.lastPhoto;
+  }
 
   let watch: WatchStatus = who.watch;
   if (log.some((l) => l.tool === 'set_watch_mode' && l.ok)) watch = await watchStatus(ctx.db, input.projectId, ctx.userId);
@@ -182,11 +190,17 @@ async function watchNote(a: {
 }): Promise<string | undefined> {
   const { state } = a;
   if (!a.watch.on) { delete state.watchQueued; return undefined; }
+  // The worker asked for a check this turn: that answer stands alone (it reads the photo's hazards itself).
+  if (a.log.some((l) => l.tool === 'check_area')) {
+    if (a.photo) state.watchAsked = [...(state.watchAsked ?? []), a.photo.evidenceId].slice(-20);
+    delete state.watchQueued;
+    return undefined;
+  }
   type Item = NonNullable<AgentState['watchQueued']>['item'];
   let fresh: { evidenceId: string; item: Item } | undefined;
   const found = a.look ? await a.look : null;
   // "Check this area" already read this photo's hazards out: nothing to add.
-  if (found && a.photo && !a.log.some((l) => l.tool === 'check_area')) {
+  if (found && a.photo) {
     // The hazard the worker is reporting themselves is not mentioned again (the second opinion covers it).
     const skipTypes = a.log.filter((l) => l.tool === 'draft_record' || l.tool === 'update_record')
       .map((l) => (l.input as { fields?: { hazard_type?: unknown } } | undefined)?.fields?.hazard_type).filter((x): x is string => typeof x === 'string');
@@ -215,7 +229,7 @@ async function watchNote(a: {
   return `Also, in your photo I see a possible ${label} hazard: ${lowerFirst(what)}. Should I report it?`;
 }
 
-/** "Open edge" -> "open edge", but "PPE missing" stays. */
+/** "Open edge" -> "open edge", "A heavy pipe" -> "a heavy pipe", but "PPE missing" stays. */
 function lowerFirst(s: string) {
-  return /^[A-Z][a-z]/.test(s) ? s.charAt(0).toLowerCase() + s.slice(1) : s;
+  return /^([A-Z][a-z]|[AI]\s)/.test(s) ? s.charAt(0).toLowerCase() + s.slice(1) : s;
 }

@@ -33,6 +33,8 @@ export interface AgentState {
   };
   /** Watch mode: a possible hazard Safi saw while she was asking something else; she mentions it after (a few replies). */
   watchQueued?: { evidenceId: string; item: { suggestionId: string; hazardType: string; risk: string; reason: string }; turnsLeft: number };
+  /** The worker's latest photo, for a few replies: "check" in the reply after a photo still has it. */
+  lastPhoto?: { evidenceId: string; turnsLeft: number };
   /** Watch mode: photos Safi already spoke about (at most one hazard per photo). */
   watchAsked?: string[];
   /** A checklist "pass" Safi questioned because the AI saw a possible hazard in its photo (next reply only). */

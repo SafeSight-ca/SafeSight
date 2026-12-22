@@ -430,11 +430,12 @@ export function agentTools(t: AgentToolsContext) {
     }),
 
     check_area: tool({
-      description: 'Only when the worker asks ("check this area", "any hazards here?"): look at this turn\'s photo for possible safety hazards. Returns up to 3 to read out, then ask "Should I report it?". Nothing found never means safe.',
+      description: 'Only when the worker asks ("check this area", "any hazards here?", or "check" after you asked about their photo): look at their photo (this turn\'s, or the one they just sent) for possible safety hazards. Returns up to 3 to read out, then ask "Should I report it?". Nothing found never means safe.',
       inputSchema: z.object({}),
       execute: guarded(t, 'check_area', async () => {
-        const photo = t.attachments.find((a) => a.kind === 'photo');
-        if (!photo) return fail('MISSING_FIELDS', 'no photo in this turn', 'Take a photo of the area and say check it.');
+        // This turn's photo, or the one from the reply before ("Check or record?" -> "check").
+        const photo = t.attachments.find((a) => a.kind === 'photo') ?? (state.lastPhoto ? { evidenceId: state.lastPhoto.evidenceId } : undefined);
+        if (!photo) return fail('MISSING_FIELDS', 'no recent photo', 'Take a photo of the area and say check it.');
         const sc = scratchOf(t);
         // This photo is for the check: it does not start a draft by itself.
         sc.captured = [...new Set([...(sc.captured ?? []), photo.evidenceId])];
