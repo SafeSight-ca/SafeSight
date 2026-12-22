@@ -3,8 +3,14 @@ import MWDATInputs
 import Observation
 import UIKit
 
-/// The field workflow for phase 2 (no agent yet: fixed commands).
+/// The field workflow.
 ///
+/// Safi mode (the default): every press is a conversation turn with Safi, the full
+/// assistant. Short press = photo + talk; double press = talk. While Safi's reply is
+/// a question ("Should I report it?", "Room 214, right?"), the app keeps listening
+/// for the answer, so the whole exchange is hands-free.
+///
+/// Fixed commands (the switch "Talk to Safi" off, the phase 2 behaviour):
 /// Capture (capture button short press, or the Capture button):
 ///   photo from the glasses + "Go ahead" + voice note -> upload both -> /voice capture
 ///   -> spoken reply. If something required is missing, the reply asks ONE question and
@@ -45,6 +51,16 @@ final class FieldModel {
   private(set) var rooms: [Location] = []
   private(set) var assets: [Asset] = []
   var roomId: String? { didSet { if roomId != oldValue { assetId = nil } } }
+  /// Talk to Safi, the full assistant. Off = the fixed commands (a fallback for the site).
+  var useSafi: Bool = UserDefaults.standard.object(forKey: "useSafi") as? Bool ?? true {
+    didSet {
+      UserDefaults.standard.set(useSafi, forKey: "useSafi")
+      // The fixed commands need a room chosen on the phone.
+      if !useSafi && roomId == nil { roomId = rooms.first?.id }
+    }
+  }
+  /// A room the worker picked on the phone, to tell Safi with the next turn (as its QR code).
+  private var roomToTell: String?
   var assetId: String?
   private(set) var userName: String?
 
@@ -130,7 +146,9 @@ final class FieldModel {
       let places = try await api.places(projectId: project.id)
       rooms = places.locations.filter { $0.kind == "room" || $0.kind == "area" }.sorted { $0.name < $1.name }
       assets = places.assets
-      if roomId == nil || !rooms.contains(where: { $0.id == roomId }) { roomId = rooms.first?.id }
+      // Safi asks for the room herself; the phone never picks one for her.
+      if roomId != nil && !rooms.contains(where: { $0.id == roomId }) { roomId = nil }
+      if roomId == nil && !useSafi { roomId = rooms.first?.id }
     } catch {
       errorMessage = error.localizedDescription
     }
@@ -153,9 +171,16 @@ final class FieldModel {
     }
   }
 
+  /// The worker chose a room on the phone: Safi hears about it with the next turn.
+  func pickRoom(_ id: String?) {
+    roomId = id
+    roomToTell = id.flatMap { id in rooms.first { $0.id == id }?.qrCode }
+  }
+
   // MARK: Turns
 
   func capture() async {
+    if useSafi { await talkToSafi(withPhoto: true); return }
     guard let project, let roomId, !isBusy else { return }
     await prepareAudio()
     guard audioReady else { return }
@@ -205,6 +230,7 @@ final class FieldModel {
   }
 
   func ask() async {
+    if useSafi { await talkToSafi(withPhoto: false); return }
     guard let project, let roomId, !isBusy else { return }
     await prepareAudio()
     guard audioReady, let voice = await listen(prompt: "Go ahead.") else { return }
@@ -233,6 +259,69 @@ final class FieldModel {
     } catch {
       await fail(error, whileDoing: "saving your answer")
     }
+  }
+
+  // MARK: Safi mode
+
+  /// One press: (photo +) what the worker says, then Safi's reply. While her reply is a
+  /// question, the app listens for the answer and sends it too (at most 4 answers a press).
+  private func talkToSafi(withPhoto: Bool) async {
+    guard let project, !isBusy else { return }
+    await prepareAudio()
+    guard audioReady else { return }
+
+    var photoTask: Task<Data?, Never>?
+    if withPhoto && glasses.photoReady {
+      phase = .takingPhoto
+      photoTask = Task {
+        do { return try await self.glasses.capturePhoto() } catch {
+          self.errorMessage = "No photo this time: \(error.localizedDescription)"
+          return nil
+        }
+      }
+    }
+    let prompt = !withPhoto ? "Go ahead." : (glasses.photoReady ? "Photo. Go ahead." : "No glasses photo. Go ahead.")
+    guard let first = await listen(prompt: prompt, requireSpeech: photoTask == nil) else {
+      _ = await photoTask?.value
+      phase = .idle
+      return
+    }
+    var voice: VoiceRecorder.Result? = first
+    var photoData = await photoTask?.value
+    var answers = 0
+    while let v = voice {
+      phase = .sending
+      display = "Safi is thinking…"
+      let at = Date()
+      do {
+        let photoId: String? = try await photoData.asyncMap { data in
+          try await api.saveEvidence(projectId: project.id, clientId: Self.newId(), kind: "photo", data: data,
+                                     contentType: Self.imageType(data), locationId: roomId, assetId: assetId, capturedAt: at)
+        }
+        let voiceId = try await saveVoice(v, project: project, roomId: roomId, at: at)
+        let code = roomToTell
+        let response = try await api.agent(projectId: project.id, AgentRequest(voiceEvidenceId: voiceId, photoEvidenceId: photoId, qrCode: code))
+        if code != nil && roomToTell == code { roomToTell = nil }
+        record(kind: answers == 0 ? (photoData != nil ? "Photo" : "Talk") : "Answer", heard: response.transcript ?? "",
+               reply: response.message, photo: photoData.flatMap(UIImage.init(data:)))
+        await reply(response.message)
+        // A question: listen for the answer (no prompt: Safi just asked). Silence ends the conversation.
+        guard Self.isQuestion(response.message.speak), response.degraded != true, answers < 4 else { break }
+        answers += 1
+        photoData = nil
+        voice = await listen(prompt: nil)
+      } catch {
+        await fail(error, whileDoing: "talking to Safi")
+        break
+      }
+    }
+    phase = .idle
+    await refreshAlerts()
+  }
+
+  /// Safi's reply ends with a question: the wearer will answer it.
+  static func isQuestion(_ text: String) -> Bool {
+    text.trimmingCharacters(in: .whitespacesAndNewlines.union(.init(charactersIn: "\"'”’)"))).hasSuffix("?")
   }
 
   /// Ends listening early (on-screen Stop).
@@ -267,7 +356,7 @@ final class FieldModel {
     }
   }
 
-  private func saveVoice(_ voice: VoiceRecorder.Result, project: ProjectRef, roomId: String, at: Date) async throws -> String {
+  private func saveVoice(_ voice: VoiceRecorder.Result, project: ProjectRef, roomId: String?, at: Date) async throws -> String {
     let data = try Data(contentsOf: voice.url)
     defer { try? FileManager.default.removeItem(at: voice.url) }
     return try await api.saveEvidence(projectId: project.id, clientId: Self.newId(), kind: "voice_note", data: data,

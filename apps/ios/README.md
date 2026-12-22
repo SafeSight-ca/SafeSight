@@ -1,15 +1,24 @@
-# apps/ios: SafeSight on the Meta glasses (phase 2)
+# apps/ios: SafeSight on the Meta glasses
 
 A native iOS app that drives your Meta glasses through the Wearables Device Access
-Toolkit (DAT 1.1.0). Phase 2 has fixed commands; the AI agent arrives in phase 4.
+Toolkit (DAT 1.1.0). Every press is a conversation turn with **Safi**, the full assistant
+(the same one as Ask Safi in the dashboard).
 
 | On the glasses | What happens |
 |---|---|
-| **Capture button, short press** (or **Capture** on the phone) | Photo on the glasses. You hear "Photo. Go ahead." Say what is wrong. A draft deficiency is saved and you hear "Saved. Door D214A: the closer is missing." |
-| **Capture button, double press** (or **Ask**) | You hear "Go ahead." Ask "What is still open here?" or "What do I need to do here?" |
-| Nothing said, or no door picked | The photo is still saved, and you hear ONE question ("What is wrong?" / "Which door is this?"). Answer right away. |
+| **Capture button, short press** (or **Photo + talk**) | Photo on the glasses. You hear "Photo. Go ahead." Say what is wrong, or "check this area". |
+| **Capture button, double press** (or **Talk**) | You hear "Go ahead." Say anything: "I'm in Room 214", "What do I need to do today?", "Start the safety walk", "The repair on D214A is done". |
+| Safi asks a question | The app keeps listening: just answer ("yes", "report 1 and 3", "Room 214, Level 2"). Silence ends the conversation. |
 
-The room and door are picked on the phone for now. Every reply is spoken through the
+Safi asks for the room herself and confirms it with you. Picking a room on the phone tells
+her too (as if you scanned its QR code). Everything from the dashboard works by voice:
+reports, hazard checks, checklists, "repair done", "what is open here".
+
+**Fallback:** the switch **Talk to Safi (full assistant)** in the Glasses section turns
+on the old fixed commands (capture and ask only, room picked on the phone). Use it if
+Safi is not reachable on site.
+
+Every reply is spoken through the
 glasses (audio-first); the phone screen shows the same text.
 
 ## What you need

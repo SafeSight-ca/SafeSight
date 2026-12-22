@@ -69,7 +69,10 @@ struct FieldView: View {
       LabeledContent("Photos", value: glasses.photoReady ? "Ready" : "Not ready")
       LabeledContent("Microphone", value: field.micName)
       LabeledContent("Voice", value: field.voiceName)
-      LabeledContent("Capture button", value: glasses.buttonsAvailable ? "Press = capture · double = ask" : "Not available: use the buttons below")
+      LabeledContent("Capture button", value: glasses.buttonsAvailable
+        ? (field.useSafi ? "Press = photo + talk · double = talk" : "Press = capture · double = ask")
+        : "Not available: use the buttons below")
+      Toggle("Talk to Safi (full assistant)", isOn: $field.useSafi)
     }
   }
 
@@ -80,7 +83,8 @@ struct FieldView: View {
           ForEach(field.projects) { Text($0.name).tag(Optional($0)) }
         }
       }
-      Picker("Room", selection: $field.roomId) {
+      Picker("Room", selection: Binding(get: { field.roomId }, set: { field.pickRoom($0) })) {
+        if field.useSafi { Text("Safi asks").tag(String?.none) }
         ForEach(field.rooms) { Text($0.name).tag(Optional($0.id)) }
       }
       Picker("Door / asset", selection: $field.assetId) {
@@ -105,22 +109,26 @@ struct FieldView: View {
         }
         HStack(spacing: 12) {
           Button { Task { await field.capture() } } label: {
-            Label("Capture", systemImage: "camera.fill").frame(maxWidth: .infinity, minHeight: 54)
+            Label(field.useSafi ? "Photo + talk" : "Capture", systemImage: "camera.fill").frame(maxWidth: .infinity, minHeight: 54)
           }
           .buttonStyle(PrimaryActionStyle())
           Button { Task { await field.ask() } } label: {
-            Label("Ask", systemImage: "questionmark.bubble.fill").frame(maxWidth: .infinity, minHeight: 54)
+            Label(field.useSafi ? "Talk" : "Ask", systemImage: field.useSafi ? "waveform" : "questionmark.bubble.fill").frame(maxWidth: .infinity, minHeight: 54)
           }
           .buttonStyle(OutlineActionStyle())
         }
-        .disabled(field.isBusy || field.roomId == nil)
+        .disabled(field.isBusy || (!field.useSafi && field.roomId == nil))
         if field.phase == .listening {
           Button("Done talking") { field.stopListening() }.buttonStyle(.bordered)
         }
       }
       .padding(.vertical, 4)
     } footer: {
-      Text("Capture: takes a photo, then tell Safi what is wrong. Ask: \"What is still open here?\" or \"What do I need to do here?\"")
+      if field.useSafi {
+        Text("Photo + talk: say what is wrong, or \"check this area\". Talk: \"I'm in Room 214\", \"What do I need to do today?\", \"Start the safety walk\", \"The repair on D214A is done\". When Safi asks a question, just answer.")
+      } else {
+        Text("Capture: takes a photo, then tell Safi what is wrong. Ask: \"What is still open here?\" or \"What do I need to do here?\"")
+      }
     }
   }
 

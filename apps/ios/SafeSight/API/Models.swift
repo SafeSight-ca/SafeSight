@@ -130,3 +130,20 @@ struct VoiceRequest: Encodable {
 struct SpeechRequest: Encodable { let text: String }
 
 struct MarkReadRequest: Encodable { let ids: [String] }
+
+/// One turn with Safi, the full assistant (POST /api/projects/:p/agent).
+/// The photo and voice note are uploaded first; the server transcribes the note.
+struct AgentRequest: Encodable {
+  var voiceEvidenceId: String?
+  var photoEvidenceId: String?
+  /// A room's QR code: tells Safi the room (counts as confirmed). Sent once when the worker picks a room.
+  var qrCode: String?
+  var newSession: Bool?
+}
+
+struct AgentResponse: Decodable {
+  let transcript: String?
+  let message: SpokenMessage
+  /// The model failed: the evidence is still saved, and the reply says so.
+  let degraded: Bool?
+}

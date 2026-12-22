@@ -30,6 +30,11 @@ final class APIClient {
     try await send("POST", "/api/projects/\(projectId)/voice", body: body)
   }
 
+  /// One conversation turn with Safi (the full assistant: rooms, reports, checklists, repairs, hazard checks).
+  func agent(projectId: String, _ body: AgentRequest) async throws -> AgentResponse {
+    try await send("POST", "/api/projects/\(projectId)/agent", body: body)
+  }
+
   /// Safi's voice for a reply (MP3), from the same voice service as the dashboard.
   /// nil when the server has no voice set up (503): the phone's own voice is used.
   func speech(_ text: String) async throws -> Data? {
