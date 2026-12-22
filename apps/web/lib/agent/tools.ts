@@ -455,7 +455,7 @@ export function agentTools(t: AgentToolsContext) {
           ok: true, found: top.length,
           hazards: top.map((h, i) => ({ n: i + 1, hazard: hazardLabel(h.hazard_type), risk: h.risk_level, sure: h.certainty, what: h.reason })),
           askFirst: top.length === 1 ? 'Should I report it?' : 'Should I report them? You can say which.',
-          rule: 'Say "possible" (or "likely" when sure is likely). Never say the area is safe.',
+          rule: 'Read them in this order with their numbers ("1. ...", "2. ..."), so the worker can choose by number. Say "possible" (or "likely" when sure is likely). Never say the area is safe.',
         };
       }),
     }),

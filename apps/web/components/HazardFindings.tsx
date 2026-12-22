@@ -1,9 +1,14 @@
 import { HAZARD_TYPES } from '@/lib/hazards/findings';
-import type { HazardCheckRow, HazardSuggestionRow } from '@/lib/services/hazards';
+import { DISMISS_REASONS, type HazardCheckRow, type HazardSuggestionRow } from '@/lib/services/hazards';
 import { HazardCheckButton } from './HazardCheckButton';
 
 const RISK: Record<string, string> = { high: 'High risk', medium: 'Medium risk', low: 'Low risk' };
 const typeLabel = (t: string) => (HAZARD_TYPES as Record<string, string>)[t] ?? t;
+const dismissLabel = (r: string) => {
+  const [k, ...rest] = r.split(':');
+  const label = (DISMISS_REASONS as Record<string, string>)[k] ?? k;
+  return rest.length ? `${label} (${rest.join(':').trim()})` : label;
+};
 
 /**
  * The AI hazard check on a record's photos (supervisors only). Shows each finding
@@ -43,7 +48,14 @@ export function HazardFindings({ recordId, photos, checks, suggestions, checksOn
                 <div>
                   <div className="hazard-title"><span className={`pill risk ${s.risk_level}`}>{RISK[s.risk_level]}</span> {typeLabel(s.hazard_type)}</div>
                   <p>{s.reason}</p>
-                  <p className="hint">{s.certainty === 'likely' ? 'Likely' : 'Possible'} · not checked by a person yet</p>
+                  <p className="hint">
+                    {s.certainty === 'likely' ? 'Likely' : 'Possible'} ·{' '}
+                    {s.status === 'accepted'
+                      ? <>reported{s.record_id && <> · <a href={`/records/${s.record_id}`}>{s.record_id === recordId ? 'this record' : 'open its record'}</a></>}</>
+                      : s.status === 'dismissed'
+                        ? <>not reported{s.dismiss_reason ? `: ${dismissLabel(s.dismiss_reason)}` : ''}</>
+                        : <>waiting for a supervisor (<a href={`/p/${s.project_id}/ai`}>AI suggestions</a>)</>}
+                  </p>
                 </div>
               </div>
             );
