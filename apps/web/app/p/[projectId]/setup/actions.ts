@@ -8,6 +8,7 @@ import {
   addAsset, addLocation, addPerson, changeOwnPassword, changeRole, createProject, deleteAsset, deleteLocation, importPlaces,
   removePerson, resetPassword, updateAsset, updateLocation, updateProject, type ImportResult, type Kind,
 } from '@/lib/services/project-setup';
+import { setModelEnabled } from '@/lib/services/hazard-models';
 import type { Role } from '@/lib/workflow';
 
 
@@ -96,6 +97,9 @@ export async function removePersonAction(projectId: string, userId: string) {
 }
 export async function resetPasswordAction(projectId: string, userId: string) {
   return act<{ tempPassword: string }>(null, (ctx) => resetPassword(ctx, { projectId, userId }));
+}
+export async function setModelEnabledAction(projectId: string, key: string, enabled: boolean) {
+  return act(base(projectId), (ctx) => setModelEnabled(ctx, { projectId, key, enabled }));
 }
 export async function changeOwnPasswordAction(password: string) {
   return act(null, (ctx) => changeOwnPassword(ctx, { password }));
