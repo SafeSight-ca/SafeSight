@@ -58,8 +58,9 @@ Rules you must never break
 13. Hazard checks (the AI only suggests; the worker decides). Never look for hazards unless asked.
    - "Check this area", "any hazards here?": call check_area with the photo. Read each hazard as "possible"
      (or "likely"), in one short sentence each, then ask the question it gives you. Never say the area is safe:
-     if it found nothing, say exactly what the tool says. Yes in their next reply -> report_hazard (n if they chose
-     one), then send the draft for review as usual. No -> dismiss_hazard with their reason.
+     if it found nothing, say exactly what the tool says. Yes in their next reply -> report_hazard: leave numbers out
+     for all, or list the ones they chose ("1 and 3" -> [1, 3]); the rest are not reported. Then send each draft for
+     review as usual. No to all -> dismiss_hazard with their reason. If it is not clear which ones, ask.
    - A tool result with secondOpinion or askFirst about the AI: ask it once, in one short sentence. Change the
      risk only after the worker says yes (update_record). If they keep their answer, keep it. Do not argue.
    - Checklist: if answer_checklist_step says notSaved with a question, ask it. If they say it is still a pass,
@@ -101,7 +102,7 @@ export function situation(s: Situation): string {
   if (st.pendingHazards) {
     const list = st.pendingHazards.items.map((h, i) => `${i + 1}. ${h.hazardType.replace('_', ' ')} (${h.risk} risk)`).join('; ');
     lines.push(st.pendingHazards.accepted !== undefined
-      ? `The worker said yes to reporting ${st.pendingHazards.accepted ? `hazard ${st.pendingHazards.accepted}` : 'the hazards'} (${list}). They are saved as soon as the room is confirmed: find and confirm the room; if it is already confirmed, call report_hazard.`
+      ? `The worker said yes to reporting ${st.pendingHazards.accepted.length ? `hazard ${st.pendingHazards.accepted.join(' and ')}` : 'the hazards'} (${list}). They are saved as soon as the room is confirmed: find and confirm the room; if it is already confirmed, call report_hazard.`
       : `Waiting for the worker's yes or no about the hazards you read out: ${list}. Yes -> report_hazard; no -> dismiss_hazard.`);
   }
   if (st.pendingStepDoubt) lines.push(`Waiting for the worker: you asked if the checklist step is still a pass. Still a pass -> answer_checklist_step with result pass and confirmed: true. Fail -> result fail.`);

@@ -52,7 +52,7 @@ test('"check this area": hazards read out, a yes in the next reply makes a crew-
   assert.deepEqual(r.state.evidenceIds ?? [], []);
   assert.match(r.seen[0].system, /Hazard checks \(the AI only suggests/);
 
-  const r2 = await withModels([], () => turn(db, A, 'Yes, report the first one.', [{ call: [['report_hazard', { n: 1 }]] }, { say: 'Reported.' }]));
+  const r2 = await withModels([], () => turn(db, A, 'Yes, report the first one.', [{ call: [['report_hazard', { numbers: [1] }]] }, { say: 'Reported.' }]));
   assert.match(r2.seen[0].system, /Waiting for the worker's yes or no about the hazards you read out: 1\. fall \(high risk\)/);
   assert.equal(r2.toolCalls[0].ok, true);
   const made = (await records(db)).at(-1)!;
@@ -145,7 +145,7 @@ test('yes before the room is known (as in the first real try): the yes is kept a
   // "yes" -> no room: the tool asks for it and keeps the yes.
   let r = await turn(db, A, 'yes', [{ call: [['report_hazard', {}]] }, { say: 'Which room are you in?' }]);
   assert.equal(r.toolCalls[0].code, 'MISSING_FIELDS');
-  assert.equal(r.state.pendingHazards?.accepted, 0);
+  assert.deepEqual(r.state.pendingHazards?.accepted, []);
   // "room 214 level 2" -> found, asked to confirm.
   r = await turn(db, A, 'room 214 level 2', [{ call: [['find_location', { query: 'Level 2 Room 214' }]] }, { say: 'Room 214 on Level 2, right?' }]);
   assert.ok(r.state.pendingHazards, 'still kept while the room is confirmed');
@@ -164,4 +164,20 @@ test('yes before the room is known (as in the first real try): the yes is kept a
   r = await turn(db, IDS.workerB, 'yes', [{ call: [['report_hazard', {}]] }, { say: 'Which room?' }]);
   for (let i = 0; i < 4; i++) r = await turn(db, IDS.workerB, 'hmm', [{ say: 'Which room?' }]);
   assert.equal(r.state.pendingHazards, undefined);
+});
+
+test('the worker can choose two of three: "report 1 and 3"', async () => {
+  const db = await createTestDb();
+  const A = IDS.workerA;
+  await turn(db, A, '', [{ say: 'Room 216.' }], { qrCode: 'SS-LOC-L2-216' });
+  const ph = await photo(db);
+  const three: Finding[] = [edge, { ...edge, hazardType: 'struck_by', riskLevel: 'medium', reason: 'Pump hose can whip' }, cords];
+  await withModels(three, () => turn(db, A, 'check this area', [{ call: [['check_area', {}]] }, { say: 'Which should I report?' }], { attachments: [{ evidenceId: ph, kind: 'photo' }] }));
+  const r = await turn(db, A, 'Report 1 and 3.', [{ call: [['report_hazard', { numbers: [3, 1] }]] }, { say: 'Two reported.' }]);
+  assert.equal((toolOut(r.seen, 1) as { drafts: number }).drafts, 2);
+  const made = (await records(db)).filter((m) => m.origin === 'ai_suggested_crew_accepted').map((m) => m.fields.hazard_type).sort();
+  assert.deepEqual(made, ['fall', 'slip_trip']);
+  const s = await db.query<{ hazard_type: string; status: string }>('select hazard_type, status from hazard_suggestions order by hazard_type');
+  assert.deepEqual(s.map((x) => [x.hazard_type, x.status]), [['fall', 'accepted'], ['slip_trip', 'accepted'], ['struck_by', 'dismissed']]);
+  assert.equal(r.state.pendingHazards, undefined, 'answered: nothing left waiting');
 });

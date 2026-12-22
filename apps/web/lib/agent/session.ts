@@ -24,8 +24,8 @@ export interface AgentState {
   pendingHazards?: {
     evidenceId: string;
     items: { suggestionId: string; hazardType: string; risk: string; reason: string }[];
-    /** The worker already said yes (0 = all, or which one) but the room was not confirmed yet: saved as soon as it is. */
-    accepted?: number;
+    /** The worker already said yes (empty = all, or which ones, 1-based) but the room was not confirmed yet: saved as soon as it is. */
+    accepted?: number[];
     /** Replies left to confirm the room before the yes is dropped. */
     turnsLeft?: number;
   };

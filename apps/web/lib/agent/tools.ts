@@ -124,7 +124,7 @@ export function agentTools(t: AgentToolsContext) {
         }
         // The worker already said yes to reporting hazards: save them now that the room is known.
         if (state.pendingHazards?.accepted !== undefined) {
-          const filed = await fileHazards(t, state.pendingHazards.accepted || undefined);
+          const filed = await fileHazards(t, state.pendingHazards.accepted);
           return { ok: true, active: { name: p.name, path: p.path }, hazardsReported: filed, say: `Room confirmed. ${filed.drafts === 1 ? 'The hazard is' : `The ${filed.drafts} hazards are`} saved as drafts.` };
         }
         return { ok: true, active: { name: p.name, path: p.path } };
@@ -461,16 +461,17 @@ export function agentTools(t: AgentToolsContext) {
     }),
 
     report_hazard: tool({
-      description: 'The worker said yes, in their reply after check_area, to reporting a hazard you read out. Makes a safety observation draft with the photo. Leave n out to report all of them.',
-      inputSchema: z.object({ n: z.number().int().min(1).max(3).optional().describe('Which one (1, 2 or 3), if the worker chose') }),
-      execute: guarded(t, 'report_hazard', async ({ n }: { n?: number }) => {
+      description: 'The worker said yes, in their reply after check_area, to reporting hazards you read out. Each one becomes a safety observation draft with the photo. Leave numbers out to report all of them; otherwise list the ones the worker chose, for example [1, 3]. The ones not chosen are not reported.',
+      inputSchema: z.object({ numbers: z.array(z.number().int().min(1).max(3)).max(3).optional().describe('Which ones the worker chose (1, 2, 3); leave out for all') }),
+      execute: guarded(t, 'report_hazard', async ({ numbers }: { numbers?: number[] }) => {
         const p = state.pendingHazards;
         if (!p || (scratchOf(t).hazardsAsked && p.accepted === undefined)) return fail('INVALID', 'read the hazards out with check_area and wait for the worker\'s yes first');
-        const which = n ?? (p.accepted || undefined);
-        if (which && !p.items[which - 1]) return fail('INVALID', `there is no hazard number ${which}`);
+        const which = [...new Set(numbers?.length ? numbers : (p.accepted ?? []))].sort();
+        const bad = which.find((w) => !p.items[w - 1]);
+        if (bad) return fail('INVALID', `there is no hazard number ${bad}; there are ${p.items.length}`);
         if (!state.location) {
           // Keep the yes: the hazards are saved as soon as the room is confirmed (confirm_location or a QR scan).
-          state.pendingHazards = { ...p, accepted: which ?? 0, turnsLeft: 4 };
+          state.pendingHazards = { ...p, accepted: which, turnsLeft: 4 };
           return fail('MISSING_FIELDS', 'no confirmed room yet. The worker\'s yes is kept: the hazards are saved as soon as the room is confirmed', 'Which room is this?');
         }
         return fileHazards(t, which);
@@ -585,12 +586,12 @@ async function secondOpinion(t: AgentToolsContext, evidenceIds: string[], fields
   return undefined;
 }
 
-/** Saves the hazards the worker said yes to (all, or number `which`) as safety observation drafts. */
-async function fileHazards(t: AgentToolsContext, which?: number) {
+/** Saves the hazards the worker said yes to (all, or the numbers in `which`) as safety observation drafts. */
+async function fileHazards(t: AgentToolsContext, which: number[] = []) {
   const { ctx, state } = t;
   const p = state.pendingHazards!;
   const loc = state.location!;
-  const chosen = which ? p.items.slice(which - 1, which) : p.items;
+  const chosen = which.length ? p.items.filter((_, i) => which.includes(i + 1)) : p.items;
   delete state.pendingHazards;
   const made: string[] = [];
   let missing: string[] = [];

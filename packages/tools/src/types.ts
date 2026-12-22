@@ -89,7 +89,7 @@ export interface Tools {
   /** Hazard identification step 3: only when asked, looks at this turn's photo; up to 3 possible hazards to read out. */
   check_area(input: Record<string, never>): Promise<ToolResult<{ found: number; hazards?: { n: number; hazard: string; risk: string; sure: string; what: string }[]; askFirst?: string; say?: string }>>;
   /** The worker said yes (next reply) to a hazard read out by check_area: a safety observation draft, origin crew-accepted. */
-  report_hazard(input: { n?: number }): Promise<ToolResult<{ drafts: number; missing: string[] }>>;
+  report_hazard(input: { numbers?: number[] }): Promise<ToolResult<{ drafts: number; missing: string[] }>>;
   /** The worker said no to a hazard read out by check_area. High risk still reaches a supervisor. */
   dismiss_hazard(input: { n?: number; reason?: string }): Promise<ToolResult<{ say: string }>>;
 }
