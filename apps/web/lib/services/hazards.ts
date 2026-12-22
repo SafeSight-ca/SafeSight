@@ -7,6 +7,8 @@ import { isReviewer } from '../workflow';
 import type { FileStorage } from '../storage';
 import { normalizeFindings, type Finding, type HazardLevel, LEVELS } from '../hazards/findings';
 import { hazardModels, type HazardModel, type HazardModels } from '../hazards/models';
+import { catalogByModel } from '../hazards/catalog';
+import { appChecksOn, workerSeen } from './hazard-models';
 import { createDraft } from './records';
 import { locationPaths } from './places';
 
@@ -140,11 +142,13 @@ export async function checkPhoto(
   return result;
 }
 
-/** After a photo is saved: check it without making the person wait. Does nothing when checks are off. */
-export function scheduleHazardCheck(ctx: Ctx, evidenceId: string) {
+/** After a photo is saved: check it without making the person wait. Does nothing when checks are off, or Claude is off for the project (Setup > AI models). */
+export function scheduleHazardCheck(ctx: Ctx, evidenceId: string, projectId: string) {
   const models = hazardModels();
   if (!models.fast || !ctx.storage) return;
-  const run = () => checkPhoto(ctx, { evidenceId }, models).then(() => undefined, (e) => console.error('hazard check', e));
+  const run = async () => {
+    try { if (await appChecksOn(ctx.db, projectId)) await checkPhoto(ctx, { evidenceId }, models); } catch (e) { console.error('hazard check', e); }
+  };
   try { after(run); } catch { void run(); }
 }
 
@@ -281,21 +285,43 @@ export function workerTokenOk(header: string | null): boolean {
   return diff === 0;
 }
 
+/** A failed photo is tried again after a pause, and at most this many times. */
+const RETRY = { minutes: 30, times: 3 };
+
+/** Projects where this model is off. A model that is not in the catalog has no switch: it is on. */
+async function projectsWithout(db: Db, model: string): Promise<string[]> {
+  const m = catalogByModel(model);
+  if (!m) return [];
+  try {
+    return (await db.query<{ id: string }>(
+      `select p.id from projects p left join hazard_model_settings s on s.project_id = p.id and s.model_key = $1
+        where not coalesce(s.enabled, $2)`, [m.key, m.defaultOn])).map((r) => r.id);
+  } catch (e) {
+    if ((e as { code?: string }).code !== '42P01') throw e;
+    return m.defaultOn ? [] : (await db.query<{ id: string }>('select id from projects')).map((r) => r.id); // migration 0011 has not run yet
+  }
+}
+
 /**
- * Photos that still need a check by this model version (all projects), newest first,
- * each with a short-lived download link. The worker pulls these overnight.
+ * Photos that still need a check by this model version (all projects where the model is
+ * on), newest first, each with a short-lived download link. The worker pulls these.
  */
 export async function hazardQueue(db: Db, storage: FileStorage, input: { level: HazardLevel; model: string; version: string; sinceHours?: number; limit?: number }) {
   if (!LEVELS.includes(input.level)) throw invalid('unknown level');
   const hours = Math.min(Math.max(input.sinceHours ?? 26, 1), 24 * 14);
   const limit = Math.min(Math.max(input.limit ?? 20, 1), 100);
+  await workerSeen(db, input.model.trim().slice(0, 100), input.version.trim().slice(0, 100));
+  const off = await projectsWithout(db, input.model);
   const rows = await db.query<{ id: string; project_id: string; file_ref: string; content_type: string | null; captured_at: string }>(
     `select e.id, e.project_id, e.file_ref, e.content_type, e.captured_at
        from evidence e
       where e.kind = 'photo' and e.file_ref is not null and e.captured_at > now() - make_interval(hours => $1)
         and not exists (select 1 from hazard_checks c where c.evidence_id = e.id and c.level = $2 and c.model = $3 and c.model_version = $4 and c.status = 'done')
+        and not (e.project_id = any(string_to_array($6, ',')::uuid[]))
+        and (select count(*) < $7 and coalesce(max(c.created_at) < now() - make_interval(mins => $8), true) from hazard_checks c
+              where c.evidence_id = e.id and c.level = $2 and c.model = $3 and c.model_version = $4 and c.status = 'failed')
       order by e.captured_at desc limit $5`,
-    [hours, input.level, input.model, input.version, limit]);
+    [hours, input.level, input.model, input.version, limit, off.join(','), RETRY.times, RETRY.minutes]);
   const photos = [];
   for (const r of rows) {
     photos.push({ evidenceId: r.id, projectId: r.project_id, contentType: r.content_type ?? 'image/jpeg', capturedAt: r.captured_at, url: await storage.createDownloadUrl(r.file_ref, 900) });
@@ -309,6 +335,7 @@ export async function saveWorkerResult(db: Db, input: { evidenceId: string; leve
   if (!input.model?.trim() || !input.version?.trim()) throw invalid('model and version are required');
   const ev = await loadPhoto(db, input.evidenceId);
   if (!ev || ev.kind !== 'photo') throw notFound('photo');
+  await workerSeen(db, input.model.trim().slice(0, 100), input.version.trim().slice(0, 100));
   const findings = input.error ? [] : normalizeFindings({ findings: input.findings ?? [] });
   const out = await saveCheck(db, ev, {
     level: input.level, model: input.model.trim().slice(0, 100), version: input.version.trim().slice(0, 100), findings,
