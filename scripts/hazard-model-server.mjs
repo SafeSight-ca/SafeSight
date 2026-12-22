@@ -12,6 +12,7 @@
 //   MODEL_NAME    the model name that server knows, e.g. Qwen/Qwen3-VL-8B-Instruct. Required.
 //   MODEL_KEY     API key for MODEL_API, if it needs one.
 //   PORT          where this server listens (default 8787).
+//   HOST         who can connect (default 127.0.0.1: only this machine).
 //   TOKEN         SafeSight must send "Authorization: Bearer <TOKEN>" (same value as
 //                 HAZARD_MODEL_TOKEN in Vercel). Strongly recommended when the port is public.
 //   PROMPT_FILE   optional text file with your own instructions (your research prompt).
@@ -73,6 +74,7 @@ export async function askModel({ image, contentType = 'image/jpeg', level = 'sta
   });
   if (!res.ok) throw new Error(`model answered ${res.status}: ${(await res.text()).slice(0, 300)}`);
   const body = await res.json();
+  if (body.choices?.[0]?.finish_reason === 'length') throw new Error('the model answer was cut off (raise MAX_TOKENS)');
   return parseFindings(body.choices?.[0]?.message?.content ?? '');
 }
 
@@ -80,10 +82,11 @@ export async function askModel({ image, contentType = 'image/jpeg', level = 'sta
 export function parseFindings(raw) {
   let text = String(raw).replace(/<think>[\s\S]*?<\/think>/g, '');
   const start = text.indexOf('{'), end = text.lastIndexOf('}');
-  if (start < 0 || end <= start) return [];
+  if (start < 0 || end <= start) throw new Error('the model gave no JSON answer');
   let data;
-  try { data = JSON.parse(text.slice(start, end + 1)); } catch { return []; }
-  const list = Array.isArray(data) ? data : Array.isArray(data.findings) ? data.findings : [];
+  try { data = JSON.parse(text.slice(start, end + 1)); } catch { throw new Error('the model gave broken JSON'); }
+  const list = Array.isArray(data) ? data : data.findings;
+  if (Array.isArray(list) === false) throw new Error('the model answer has no findings list');
   const n01 = (v) => typeof v === 'number' && v >= 0 && v <= 1;
   return list.slice(0, 5).flatMap((f) => {
     if (!f || typeof f.reason !== 'string' || !f.reason.trim()) return [];
@@ -129,7 +132,7 @@ function serve() {
       console.error(`${new Date().toISOString()} failed: ${e.message}`);
       send(res, 502, { error: e.message });
     }
-  }).listen(port, () => console.log(`Hazard model server on port ${port}, model ${env.MODEL_NAME} at ${env.MODEL_API}`));
+  }).listen(port, env.HOST || '127.0.0.1', () => console.log(`Hazard model server on port ${port}, model ${env.MODEL_NAME} at ${env.MODEL_API}`));
 }
 
 const testIdx = process.argv.indexOf('--test');
