@@ -23,7 +23,9 @@
     "evals": "npm run evals --workspace @safesight/web --",
     "eval:hazards": "npm run eval:hazards --workspace @safesight/web --",
     "smoke:agent": "node --env-file=.env scripts/smoke-agent.mjs",
-    "validate:checklists": "node scripts/validate-checklists.mjs"
+    "validate:checklists": "node scripts/validate-checklists.mjs",
+    "embed:documents": "npm run embed:documents --workspace @safesight/web --",
+    "eval:documents": "npm run eval:documents --workspace @safesight/web --"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.3.0",

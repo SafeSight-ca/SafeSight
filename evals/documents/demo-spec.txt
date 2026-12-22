@@ -1,0 +1,26 @@
+Demo Tower door and safety specification (demo data)
+Door D214A, Room 214. Hardware set 12. Fire-rated door assembly, FRR 45 min. Closer: Grade 1 surface-mounted with hold-open arm, released by the fire alarm.
+Door D214B, Room 214. Hardware set 14. Storeroom. Concealed overhead door operator. Lockset: storeroom function, key outside, always free egress inside.
+Door D216A, Room 216. Hardware set 12. FRR 20 min. Smoke seal: perimeter gasket on head and jambs. Kick plate 250 mm stainless steel on the push side.
+Hinges
+All doors over 900 mm wide get 4 ball-bearing butts, 114 x 114 mm, stainless steel. Doors up to 900 mm get 3.
+Fire door inspection
+Fire-rated doors are inspected every 6 months. The gap at the bottom must not exceed 19 mm; the gap at the head and jambs must not exceed 3 mm. Labels on the frame must stay readable; do not paint over them.
+Door closers
+Closing time from 90 degrees to 10 degrees: 3 to 7 seconds. Latching speed must not slam. Adjust with the two valve screws on the closer body.
+Painting
+Door frames: one coat of primer and two coats of semi-gloss enamel, colour SW 7015 Repose Gray. Lobby walls: eggshell, colour SW 7005 Pure White.
+Site rules
+Hard hats, safety glasses and steel-toe boots in all work areas. High-visibility vests near moving equipment.
+Work at height
+Guardrails are needed at any open edge higher than 3 m. Below that, use a personal fall arrest system tied to an approved anchor. Floor openings get a secured, labelled cover.
+Hot work
+A hot work permit is needed for welding, cutting and grinding. Keep a fire watch for 60 minutes after the work ends. Keep a fire extinguisher within 10 m.
+Excavations
+Trenches deeper than 1.5 m need shoring or sloped walls. Keep spoil piles at least 1 m from the edge. Nobody stands under a suspended load.
+Electrical
+Temporary panels stay closed and locked. Cords are inspected daily and never run through doorways or water. Lockout and tag-out before any work on circuits.
+Housekeeping
+Walkways stay clear at all times. Waste goes in the bins at the end of each shift. Spills are cleaned up right away.
+Deficiency close-out
+A repaired deficiency needs a photo of the finished work. The supervisor verifies it on site before closing. Re-opened items get a new due date of 5 working days.

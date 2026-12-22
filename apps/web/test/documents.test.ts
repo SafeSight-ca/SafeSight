@@ -95,3 +95,14 @@ test('chunking: one passage per door, headings start new passages, rooms tagged 
     [null, null, 'Schedule'], ['a1', 'r1', 'Door D1, Room 1. Closer A.'], ['a2', 'r1', 'Door D2, Room 1. Closer C.'], [null, 'r2', 'Notes'],
   ]);
 });
+
+test('chunking: each section of a spec (heading + its text) is its own passage', () => {
+  const chunks = chunkPages(
+    ['Site specification\nHinges\nWide doors get 4 butts.\nNarrow doors get 3.\nPainting\nFrames: two coats.\nHot work\nA permit is needed.'],
+    [], [],
+  );
+  // The document title stays with the first section; then one passage per section.
+  assert.deepEqual(chunks.map((c) => c.content.split('\n').slice(0, 2).join(' / ')), [
+    'Site specification / Hinges', 'Painting / Frames: two coats.', 'Hot work / A permit is needed.',
+  ]);
+});

@@ -6,6 +6,7 @@ import { AppError, notAllowed, notFound } from '../errors';
 import { isReviewer } from '../workflow';
 import { DOCUMENT_TYPES, extractPages } from '../documents/extract';
 import { chunkPages, type ChunkAsset, type ChunkLocation } from '../documents/chunk';
+import { embedMissing, questionVector, toVector } from '../documents/embeddings';
 
 export interface Passage {
   chunkId: string;
@@ -22,36 +23,52 @@ export interface Passage {
  * their source and revision; the agent writes the answer from them and must say
  * "not found" when the list is empty (source honesty).
  *
- * Full-text search for now. Vector search joins in when the embedding model is chosen.
+ * Hybrid search (phase 13): word search (Postgres full-text, so exact tags like D214A
+ * still win) and search by meaning (vector similarity), merged by reciprocal rank
+ * fusion. Without embeddings it is word search alone, as before.
  */
 export async function searchDocuments(
   ctx: Ctx,
   input: { projectId: string; question: string; locationId?: string; assetId?: string; limit?: number },
 ): Promise<{ passages: Passage[] }> {
   if (!input.question.trim()) throw invalid('question is empty');
+  const vector = await questionVector(input.question);
   return withActor(ctx.db, actorOf(ctx), async (tx) => {
     await roleIn(tx, input.projectId, ctx.userId);
     const rows = await tx.query<Passage>(
       `with q as (
          -- any word may match ("which closer is specified here" -> closer | specifi)
          select to_tsquery('english', coalesce(nullif(replace(plainto_tsquery('english', $2)::text, ' & ', ' | '), ''), 'nothing_to_find_x')) as tsq
+       ), pool as (
+         select c.id, c.tsv, c.embedding from document_chunks c join documents d on d.id = c.document_id
+          where d.project_id = $1
+            and d.status = 'current'
+            and c.revision = d.revision
+            and ($4::uuid is null or c.asset_id is null or c.asset_id = $4)
+            and ($3::uuid is null or c.location_id is null or c.location_id = $3)
+       ), words as (
+         select p.id, row_number() over (order by ts_rank(p.tsv, q.tsq) desc) as r
+           from pool p cross join q where p.tsv @@ q.tsq
+          order by r limit 20
+       ), meaning as (
+         -- only passages close enough in meaning: an empty list must still mean "not found"
+         select p.id, row_number() over (order by p.embedding <=> $6::vector) as r
+           from pool p where $6::vector is not null and p.embedding is not null and 1 - (p.embedding <=> $6::vector) >= $7
+          order by r limit 20
+       ), merged as (
+         select id, sum(1.0 / (60 + r)) as score from (select * from words union all select * from meaning) x group by id
        )
        select c.id as "chunkId", c.content, d.id as "documentId", d.title, d.revision,
-              ts_rank(c.tsv, q.tsq)
-                + case when $4::uuid is not null and c.asset_id = $4 then 1 else 0 end
-                + case when $3::uuid is not null and c.location_id = $3 then 0.5 else 0 end as rank
-         from document_chunks c
+              m.score
+                + case when $4::uuid is not null and c.asset_id = $4 then 0.1 else 0 end
+                + case when $3::uuid is not null and c.location_id = $3 then 0.05 else 0 end as rank
+         from merged m
+         join document_chunks c on c.id = m.id
          join documents d on d.id = c.document_id
-         cross join q
-        where d.project_id = $1
-          and d.status = 'current'
-          and c.revision = d.revision
-          and c.tsv @@ q.tsq
-          and ($4::uuid is null or c.asset_id is null or c.asset_id = $4)
-          and ($3::uuid is null or c.location_id is null or c.location_id = $3)
         order by rank desc
         limit $5`,
-      [input.projectId, input.question, input.locationId ?? null, input.assetId ?? null, Math.min(input.limit ?? 3, 10)],
+      [input.projectId, input.question, input.locationId ?? null, input.assetId ?? null, Math.min(input.limit ?? 3, 10),
+        vector ? toVector(vector) : null, Number(process.env.DOC_VECTOR_MIN ?? 0.3)],
     );
     return { passages: rows.map((r) => ({ ...r, rank: Number(r.rank) })) };
   });
@@ -114,7 +131,7 @@ export async function ingestDocument(ctx: Ctx, input: {
   const file = await ctx.storage.download(input.fileRef);
   const pages = await extractPages(file.data, input.contentType);
 
-  return withActor(ctx.db, actorOf(ctx), async (tx) => {
+  const out = await withActor(ctx.db, actorOf(ctx), async (tx) => {
     const same = await tx.query<{ id: string }>(
       'select id from documents where project_id = $1 and lower(title) = lower($2) and lower(revision) = lower($3)', [input.projectId, title, revision]);
     if (same.length) throw new AppError('CONFLICT', `${title} ${revision} is already uploaded; use a new revision name`);
@@ -137,6 +154,11 @@ export async function ingestDocument(ctx: Ctx, input: {
     }
     return { documentId: doc.id, pages: pages.length, passages: chunks.length, replaced: superseded[0]?.revision ?? null };
   });
+  // Search by meaning: vectors for the new passages. Best effort: word search works either way,
+  // and passages left without one get it from the next upload or `npm run embed:documents`.
+  let embedded = 0;
+  try { embedded = await embedMissing(ctx.db, { documentId: out.documentId }); } catch (e) { console.error('embedding failed:', e instanceof Error ? e.message : e); }
+  return { ...out, embedded };
 }
 
 /** A short-lived link to open the original file. */

@@ -26,6 +26,8 @@ export function chunkPages(pages: string[], assets: ChunkAsset[], locations: Chu
   const out: Chunk[] = [];
   let lines: string[] = [];
   let tag: string | null = null;
+  /** The passage has a line that is not a heading. */
+  let body = false;
   let page = 1;
 
   const flush = () => {
@@ -42,6 +44,7 @@ export function chunkPages(pages: string[], assets: ChunkAsset[], locations: Chu
     }
     lines = [];
     tag = null;
+    body = false;
   };
 
   pages.forEach((text, i) => {
@@ -55,8 +58,10 @@ export function chunkPages(pages: string[], assets: ChunkAsset[], locations: Chu
       const newSubject = lineTags.length === 1 && tag !== null && lineTags[0] !== tag;
       // A line about one asset after untagged lines (a title, notes) starts that asset's passage.
       const startsSubject = lineTags.length === 1 && tag === null && lines.length > 0;
-      if ((heading && lines.length > 0 && tag !== null) || newSubject || startsSubject || lines.join('\n').length + line.length > MAX) flush();
+      // A heading starts a new passage after a door's lines, or after a section that has text under its own heading.
+      if ((heading && lines.length > 0 && (tag !== null || body)) || newSubject || startsSubject || lines.join('\n').length + line.length > MAX) flush();
       lines.push(line);
+      if (!heading) body = true;
       if (lineTags.length === 1 && tag === null) tag = lineTags[0];
     }
   });

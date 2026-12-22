@@ -9,6 +9,10 @@ import { localAccounts } from '../lib/accounts';
 import type { FileStorage } from '../lib/storage';
 import { createPostgresDb } from '../lib/db-postgres';
 import postgres from 'postgres';
+import { setEmbedderForTests } from '../lib/documents/embeddings';
+
+// Tests never call the real embedding model: word search only, unless a test sets a fake one.
+setEmbedderForTests(null);
 
 const root = join(import.meta.dirname, '..', '..', '..');
 

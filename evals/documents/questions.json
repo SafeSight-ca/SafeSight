@@ -1,0 +1,22 @@
+[
+  { "q": "What fire rating does door D214A need?", "expect": "FRR 45 min" },
+  { "q": "How long must D216A resist a fire?", "expect": "FRR 20 min" },
+  { "q": "Is there a smoke seal on D216A?", "expect": "perimeter gasket" },
+  { "q": "What kind of closer does the storeroom door have?", "expect": "Concealed overhead door operator" },
+  { "q": "How many hinges does a wide door get?", "expect": "4 ball-bearing butts" },
+  { "q": "How often are fire doors checked?", "expect": "every 6 months" },
+  { "q": "What is the biggest allowed space under a fire door?", "expect": "19 mm" },
+  { "q": "How fast should a door close?", "expect": "3 to 7 seconds" },
+  { "q": "The door slams shut, how do I fix it?", "expect": "valve screws" },
+  { "q": "What colour are the door frames painted?", "expect": "Repose Gray" },
+  { "q": "What PPE do I need on site?", "expect": "Hard hats" },
+  { "q": "When do I need a railing at an edge?", "expect": "higher than 3 m" },
+  { "q": "How do I protect a hole in the floor?", "expect": "labelled cover" },
+  { "q": "Do I need a permit to weld?", "expect": "hot work permit" },
+  { "q": "How long do we watch for fire after grinding?", "expect": "60 minutes" },
+  { "q": "When does a trench need support?", "expect": "deeper than 1.5 m" },
+  { "q": "Can I stand under the excavator bucket while it lifts a pipe?", "expect": "suspended load" },
+  { "q": "Can extension cables go through a doorway?", "expect": "never run through doorways" },
+  { "q": "What do I do before working on a circuit?", "expect": "Lockout and tag-out" },
+  { "q": "What is needed to close a fixed deficiency?", "expect": "photo of the finished work" }
+]
