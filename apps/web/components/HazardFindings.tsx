@@ -26,6 +26,7 @@ export function HazardFindings({ recordId, photos, checks, suggestions, checksOn
   const failed = checks.filter((c) => c.status === 'failed' && !checked.has(c.evidence_id));
   if (!checks.length && !checksOn) return null;
   const url = new Map(photos.map((p) => [p.id, p.url]));
+  const modelOf = new Map(checks.map((c) => [c.id, c.model]));
   const models = [...new Set(checks.filter((c) => c.status === 'done').map((c) => (c.model_version === '1' ? c.model : `${c.model} (${c.model_version})`)))];
   return (
     <section className="card section hazard-check">
@@ -49,7 +50,7 @@ export function HazardFindings({ recordId, photos, checks, suggestions, checksOn
                   <div className="hazard-title"><span className={`pill risk ${s.risk_level}`}>{RISK[s.risk_level]}</span> {typeLabel(s.hazard_type)}</div>
                   <p>{s.reason}</p>
                   <p className="hint">
-                    {s.certainty === 'likely' ? 'Likely' : 'Possible'} ·{' '}
+                    {s.certainty === 'likely' ? 'Likely' : 'Possible'} · {modelOf.get(s.check_id) ?? 'unknown model'} ·{' '}
                     {s.status === 'accepted'
                       ? <>reported{s.record_id && <> · <a href={`/records/${s.record_id}`}>{s.record_id === recordId ? 'this record' : 'open its record'}</a></>}</>
                       : s.status === 'dismissed'
