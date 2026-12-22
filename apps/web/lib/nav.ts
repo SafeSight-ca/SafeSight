@@ -16,11 +16,12 @@ export function sectionsFor(role?: string): Section[] {
   const isAll = (p: string, v: string | null) => is(p, 'review') && (v === 'all' || v === 'closed');
   const work: Section = {
     key: 'work', label: 'Work', href: role === 'assignee' ? '/actions' : '/review',
-    owns: (p) => is(p, 'review', 'actions') || p.startsWith('/records/'),
+    owns: (p) => is(p, 'review', 'actions', 'ai') || p.startsWith('/records/'),
     sub: [
       ...(role === 'assignee' ? [] : [{ label: reviewer(role) ? 'To review' : 'My open records', href: '/review', active: isReview }]),
       { label: role === 'assignee' ? 'My work' : 'Open work', href: '/actions', active: (p: string) => is(p, 'actions') },
       { label: role === 'assignee' ? 'My records' : 'All records', href: '/review?view=all', active: isAll },
+      ...(reviewer(role) ? [{ label: 'AI suggestions', href: '/ai', active: (p: string) => is(p, 'ai') }] : []),
     ],
   };
   if (role === 'assignee') return [work];

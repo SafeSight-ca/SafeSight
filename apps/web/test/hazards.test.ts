@@ -132,3 +132,117 @@ test('with checks on, a new photo is checked in the background', async () => {
     assert.equal(n, 1);
   } finally { setHazardModelsForTests(undefined); }
 });
+
+// ---- Step 2: the suggestions list, the overnight worker, accuracy -------------------
+
+import { acceptSuggestion, dismissSuggestion, hazardAccuracy, hazardQueue, hazardSummary, listSuggestions, saveWorkerResult, workerTokenOk } from '../lib/services/hazards';
+import { createDraft } from '../lib/services/records';
+import { fakeStorage } from './helpers';
+
+const placedPhoto = async (db: Db, locationId = IDS.room216, user = IDS.workerA) =>
+  (await createEvidence(as(db, user), { clientId: cid(), projectId: P, kind: 'photo', fileRef: `${P}/x/${cid()}.jpg`, contentType: 'image/jpeg', locationId })).evidence.id as string;
+
+test('accept: a supervisor turns a suggestion into a safety observation draft, once', async () => {
+  const db = await createTestDb();
+  const id = await placedPhoto(db);
+  const { suggestions: [s] } = await checkPhoto(as(db, IDS.workerA), { evidenceId: id }, { fast: fake('m', [edge]) });
+  await assert.rejects(acceptSuggestion(as(db, IDS.workerA), { suggestionId: s.id }), /supervisors/);
+  await assert.rejects(acceptSuggestion(as(db, IDS.supervisor, 'ai'), { suggestionId: s.id }), /only a person/);
+  const out = await acceptSuggestion(as(db, IDS.supervisor), { suggestionId: s.id, riskLevel: 'medium', description: 'No guardrail at the stair' });
+  assert.ok(out.created);
+  const [r] = await db.query<{ type: string; origin: string; fields: Record<string, string>; location_id: string; description: string; created_by: string }>('select * from records where id = $1', [out.recordId]);
+  assert.equal(r.type, 'safety_observation');
+  assert.equal(r.origin, 'ai_suggested_reviewer_accepted');
+  assert.deepEqual(r.fields, { hazard_type: 'fall', risk_level: 'medium' });
+  assert.equal(r.location_id, IDS.room216);
+  assert.equal(r.description, 'No guardrail at the stair');
+  const [{ n }] = await db.query<{ n: number }>('select count(*)::int as n from record_evidence where record_id = $1 and evidence_id = $2', [out.recordId, id]);
+  assert.equal(n, 1, 'the photo is on the record');
+  const again = await acceptSuggestion(as(db, IDS.supervisor), { suggestionId: s.id });
+  assert.equal(again.recordId, out.recordId, 'pressing Accept twice makes one record');
+  assert.equal(again.created, false);
+  await assert.rejects(dismissSuggestion(as(db, IDS.supervisor), { suggestionId: s.id, reason: 'not_a_hazard' }), /already accepted/);
+});
+
+test('accept needs a place when the photo has none; dismiss keeps the reason', async () => {
+  const db = await createTestDb();
+  const id = await photo(db);
+  const { suggestions: [a, b] } = await checkPhoto(as(db, IDS.workerA), { evidenceId: id }, { fast: fake('m', [edge, { ...edge, hazardType: 'housekeeping', riskLevel: 'low' }]) });
+  await assert.rejects(acceptSuggestion(as(db, IDS.supervisor), { suggestionId: a.id }), /choose where/);
+  const ok = await acceptSuggestion(as(db, IDS.supervisor), { suggestionId: a.id, locationId: IDS.room214 });
+  assert.ok(ok.recordId);
+  await dismissSuggestion(as(db, IDS.supervisor), { suggestionId: b.id, reason: 'other', note: 'It is a storage area' });
+  const [row] = await db.query<{ status: string; dismiss_reason: string; decided_by: string }>('select * from hazard_suggestions where id = $1', [b.id]);
+  assert.deepEqual([row.status, row.dismiss_reason, row.decided_by], ['dismissed', 'other: It is a storage area', IDS.supervisor]);
+  await assert.rejects(acceptSuggestion(as(db, IDS.supervisor), { suggestionId: b.id, locationId: IDS.room214 }), /dismissed/);
+  const waiting = await listSuggestions(as(db, IDS.supervisor), { projectId: P });
+  assert.equal(waiting.items.length, 0);
+  const decided = await listSuggestions(as(db, IDS.supervisor), { projectId: P, view: 'decided' });
+  assert.equal(decided.items.length, 2);
+  await assert.rejects(listSuggestions(as(db, IDS.workerA), { projectId: P }), /supervisors/);
+});
+
+test('the list shows high risk first, with the photo place and a summary for Today', async () => {
+  const db = await createTestDb();
+  const id = await placedPhoto(db, IDS.room214);
+  await checkPhoto(as(db, IDS.workerA), { evidenceId: id }, { fast: fake('m', [{ ...edge, riskLevel: 'low', hazardType: 'ppe' }, edge]) });
+  const { items, counts } = await listSuggestions(as(db, IDS.supervisor), { projectId: P });
+  assert.deepEqual(items.map((i) => i.risk_level), ['high', 'low']);
+  assert.match(items[0].place ?? '', /Room 214/);
+  assert.equal(items[0].photo_url, `https://storage.test/download/${(await db.query<{ file_ref: string }>('select file_ref from evidence where id = $1', [id]))[0].file_ref}`);
+  assert.deepEqual([counts.waiting, counts.high], [2, 1]);
+  const sum = await hazardSummary(as(db, IDS.supervisor), { projectId: P });
+  assert.deepEqual([sum.waiting, sum.high, sum.overnight], [2, 1, 0]);
+});
+
+test('the overnight worker: a key is needed, it gets unchecked photos, its results are saved once', async () => {
+  const before = process.env.HAZARD_WORKER_TOKEN;
+  process.env.HAZARD_WORKER_TOKEN = 'k'.repeat(32);
+  try {
+    assert.equal(workerTokenOk(`Bearer ${'k'.repeat(32)}`), true);
+    assert.equal(workerTokenOk(`Bearer ${'k'.repeat(31)}x`), false);
+    assert.equal(workerTokenOk(null), false);
+    process.env.HAZARD_WORKER_TOKEN = 'short';
+    assert.equal(workerTokenOk('Bearer short'), false, 'a short key never opens the routes');
+  } finally { if (before === undefined) delete process.env.HAZARD_WORKER_TOKEN; else process.env.HAZARD_WORKER_TOKEN = before; }
+
+  const db = await createTestDb();
+  const a = await placedPhoto(db), b = await placedPhoto(db);
+  const q = { level: 'deep' as const, model: 'multi-agent', version: '7' };
+  const first = await hazardQueue(db, fakeStorage, q);
+  assert.deepEqual(first.photos.map((p) => p.evidenceId).sort(), [a, b].sort());
+  assert.match(first.photos[0].url, /^https:\/\/storage\.test\/download\//);
+  const out = await saveWorkerResult(db, { evidenceId: a, ...q, findings: [{ hazardType: 'electrical', riskLevel: 'high', reason: 'Exposed wires at the panel' }] });
+  assert.equal(out.suggestions, 1);
+  await saveWorkerResult(db, { evidenceId: a, ...q, findings: [{ hazardType: 'electrical', riskLevel: 'high', reason: 'again' }] });
+  await saveWorkerResult(db, { evidenceId: b, ...q, error: 'model timed out' });
+  assert.deepEqual((await hazardQueue(db, fakeStorage, q)).photos.map((p) => p.evidenceId), [b], 'a failed photo is tried again next night');
+  assert.equal((await hazardQueue(db, fakeStorage, { ...q, version: '8' })).photos.length, 2, 'a new model version checks everything again');
+  const [{ n }] = await db.query<{ n: number }>(`select count(*)::int as n from hazard_suggestions where evidence_id = $1`, [a]);
+  assert.equal(n, 1, 'saved once');
+  assert.equal((await hazardSummary(as(db, IDS.supervisor), { projectId: P })).overnight, 1);
+  await assert.rejects(saveWorkerResult(db, { evidenceId: a, level: 'deep', model: 'x', version: '1', findings: [{ nope: 1 }] }), /answer format/);
+});
+
+test('accuracy: right, missed and high-risk missed per model', async () => {
+  const db = await createTestDb();
+  const m = fake('baseline', [edge]);
+  const p1 = await placedPhoto(db), p2 = await placedPhoto(db), p3 = await placedPhoto(db);
+  const s1 = (await checkPhoto(as(db, IDS.workerA), { evidenceId: p1 }, { fast: m })).suggestions[0];
+  const s2 = (await checkPhoto(as(db, IDS.workerA), { evidenceId: p2 }, { fast: m })).suggestions[0];
+  await checkPhoto(as(db, IDS.workerA), { evidenceId: p3 }, { fast: fake('baseline', []) });
+  await acceptSuggestion(as(db, IDS.supervisor), { suggestionId: s1.id });
+  await dismissSuggestion(as(db, IDS.supervisor), { suggestionId: s2.id, reason: 'not_a_hazard' });
+  // The crew reports an electrical hazard (high) on p3, which the model had checked and found nothing on.
+  await createDraft(as(db, IDS.workerB), {
+    clientId: cid(), projectId: P, type: 'safety_observation', locationId: IDS.room216, description: 'Live wires',
+    origin: 'crew_identified', locationSource: 'qr_scanned', evidenceIds: [p3], fields: { hazard_type: 'electrical', risk_level: 'high' },
+  });
+  const acc = await hazardAccuracy(as(db, IDS.supervisor), { projectId: P });
+  assert.equal(acc.models.length, 1);
+  const r = acc.models[0];
+  assert.deepEqual([r.photos, r.suggestions, r.accepted, r.dismissed, r.waiting, r.missed, r.high_missed], [3, 2, 1, 1, 0, 1, 1]);
+  assert.deepEqual(acc.types, [{ hazard_type: 'fall', suggested: 2, accepted: 1, dismissed: 1 }]);
+  assert.deepEqual(acc.reasons, [{ reason: 'not_a_hazard', n: 1 }]);
+  await assert.rejects(hazardAccuracy(as(db, IDS.workerA), { projectId: P }), /supervisors/);
+});

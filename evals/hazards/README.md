@@ -47,3 +47,18 @@ ConstructionSite10K labels into this format; our own site photos are labelled by
 
 A model server for a research model answers `POST { image: <base64>, contentType, level, note? }`
 with `{ "findings": [{ "hazardType", "riskLevel", "certainty", "reason", "box"? }] }`.
+
+## The overnight check
+
+`scripts/hazard-worker.mjs` runs on the machine with the slow model (for example the DGX Spark).
+Every night it asks SafeSight for the day's photos, sends each one to the local model server
+(same request and answer as above), and sends the findings back. They appear in the dashboard
+under **Work → AI suggestions**, and the Today page says how many came from the overnight check.
+
+```bash
+SAFESIGHT_URL=https://app.safesight.ca HAZARD_WORKER_TOKEN=<same as in Vercel> \
+MODEL_URL=http://localhost:8000/check MODEL_NAME=multi-agent-vlm MODEL_VERSION=2026-12 \
+node scripts/hazard-worker.mjs            # add to cron: 0 2 * * *
+```
+
+`HAZARD_WORKER_TOKEN` must be set in Vercel too (32 or more random characters).

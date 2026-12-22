@@ -461,3 +461,16 @@ a.alert-row.urgent.unread { border-left-color: #e5484d; }
 .bad-text { color: var(--bad); }
 .hint.small { margin: 12px 0 0; }
 @media (max-width: 560px) { .hazard-item { grid-template-columns: 1fr; } .hazard-photo { width: 100%; } }
+
+/* AI suggestions page */
+.table-wrap { overflow-x: auto; }
+.hazard-item.suggestion { grid-template-columns: 240px 1fr; }
+.hazard-photo.big { width: 240px; display: block; }
+.hazard-photo.thumb { display: flex; align-items: center; justify-content: center; min-height: 120px; color: var(--muted); font-size: 13px; line-height: 1.2; }
+.suggestion-body { min-width: 0; }
+.row-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
+.decide-form { display: grid; gap: 10px; margin-top: 12px; padding: 12px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; max-width: 520px; }
+.decide-form .hint { margin: 0; }
+.row-card.decided { display: block; padding: 12px 16px; }
+.row-card.decided .sub { font-size: 13px; color: var(--muted); margin-top: 4px; }
+@media (max-width: 700px) { .hazard-item.suggestion { grid-template-columns: 1fr; } .hazard-photo.big { width: 100%; } }

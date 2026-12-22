@@ -10,7 +10,7 @@ import { assertLocationInProject, assetInProject, locationPaths } from './places
 import type { LinkPurpose } from './evidence';
 import { alertIfUrgent, alertsForTransition, scheduleAlertEmails } from './alerts';
 
-export type Origin = 'crew_identified' | 'ai_suggested_crew_accepted' | 'ai_suggested_pending';
+export type Origin = 'crew_identified' | 'ai_suggested_crew_accepted' | 'ai_suggested_reviewer_accepted' | 'ai_suggested_pending';
 export type LocationSource = 'voice_confirmed' | 'qr_scanned' | 'camera_suggested_confirmed' | 'reviewer_corrected';
 
 const strip = ({ definition, ...r }: RecordRow) => r;
@@ -58,7 +58,7 @@ export interface CreateDraftInput {
 export async function createDraft(ctx: Ctx, input: CreateDraftInput) {
   const result = await withActor(ctx.db, actorOf(ctx), async (tx) => {
     await roleIn(tx, input.projectId, ctx.userId);
-    if (ctx.actorType === 'ai' && input.origin === 'ai_suggested_crew_accepted') {
+    if (ctx.actorType === 'ai' && (input.origin === 'ai_suggested_crew_accepted' || input.origin === 'ai_suggested_reviewer_accepted')) {
       throw notAllowed('only a person can accept an AI suggestion');
     }
 
