@@ -442,3 +442,22 @@ a.alert-row.urgent.unread { border-left-color: #e5484d; }
 @media (max-width: 700px) {
   .alert-bell .dropdown-menu { position: fixed; top: 66px; left: 10px; right: 10px; width: auto; }
 }
+
+/* AI hazard check on the record page (supervisors only) */
+.hazard-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.hazard-head h2 { margin: 0; }
+.hazard-list { display: grid; gap: 12px; }
+.hazard-item { display: grid; grid-template-columns: 132px 1fr; gap: 14px; padding: 12px; border: 1px dashed var(--line-strong); border-radius: 10px; }
+.hazard-item.risk-high { border-color: var(--bad); background: var(--bad-bg); }
+.hazard-item p { margin: 4px 0 0; font-size: 14px; }
+.hazard-photo { position: relative; width: 132px; align-self: start; border-radius: 6px; overflow: hidden; background: #eee; line-height: 0; }
+.hazard-photo img { width: 100%; height: auto; display: block; }
+.hazard-box { position: absolute; border: 2px solid var(--yellow); box-shadow: 0 0 0 1px var(--black); border-radius: 3px; }
+.hazard-title { font-weight: 700; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.pill.risk.high { background: var(--bad); color: var(--white); }
+.pill.risk.medium { background: var(--yellow); color: var(--black); }
+.pill.risk.low { background: #ededed; color: var(--ink); }
+.hazard-run { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 12px; }
+.bad-text { color: var(--bad); }
+.hint.small { margin: 12px 0 0; }
+@media (max-width: 560px) { .hazard-item { grid-template-columns: 1fr; } .hazard-photo { width: 100%; } }

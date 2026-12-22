@@ -21,6 +21,7 @@
     "smoke:voice": "node --env-file=.env scripts/smoke-voice.mjs",
     "dev:lan": "npm run dev --workspace @safesight/web -- --hostname 0.0.0.0",
     "evals": "npm run evals --workspace @safesight/web --",
+    "eval:hazards": "npm run eval:hazards --workspace @safesight/web --",
     "smoke:agent": "node --env-file=.env scripts/smoke-agent.mjs",
     "validate:checklists": "node scripts/validate-checklists.mjs"
   },

@@ -12,6 +12,9 @@ import { Shell } from '@/components/Shell';
 import { Empty, StatusPill } from '@/components/Bits';
 import { Time } from '@/components/Time';
 import { ReportLink } from '@/components/ReportLink';
+import { HazardFindings } from '@/components/HazardFindings';
+import { hazardsForEvidence } from '@/lib/services/hazards';
+import { hazardModels } from '@/lib/hazards/models';
 import { AcceptSuggestion, Decisions, EditDescription, RelinkAsset, RemoveEvidence } from '@/components/RecordForms';
 
 export const dynamic = 'force-dynamic';
@@ -47,6 +50,7 @@ export default async function RecordPage({ params }: { params: Promise<{ id: str
   const voice = linked.filter((e) => e.transcript);
   const openAction = (data.actions as Row[]).find((a) => a.status === 'open') ?? (data.actions as Row[]).at(-1);
   const pendingRequest = (data.requests as Row[]).find((q) => q.status === 'pending');
+  const hazards = isReviewer ? await hazardsForEvidence(ctx, { projectId, evidenceIds: photos.map((p) => p.id as string) }) : null;
 
   return (
     <Shell projectId={projectId} projectName={project?.name} userName={me.user.name} role={data.role} projects={me.projects as Array<{ id: string; name: string; role: string }>}>
@@ -93,6 +97,11 @@ export default async function RecordPage({ params }: { params: Promise<{ id: str
               </>
             )}
           </section>
+
+          {hazards && photos.length > 0 && (
+            <HazardFindings recordId={r.id} photos={photos.map((p) => ({ id: p.id as string, url: (p.url as string | null) ?? null }))}
+              checks={hazards.checks} suggestions={hazards.suggestions} checksOn={!!hazardModels().fast} />
+          )}
 
           <section className="card section">
             <h2>History</h2>

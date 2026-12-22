@@ -47,6 +47,7 @@ export const ORIGIN_LABEL: Record<string, string> = {
   crew_identified: 'Found by the crew',
   ai_suggested_crew_accepted: 'AI suggestion, accepted by a person',
   ai_suggested_pending: 'AI suggestion, not yet reviewed',
+  ai_suggested_reviewer_accepted: 'AI suggestion, accepted by a supervisor',
 };
 export const SOURCE_LABEL: Record<string, string> = {
   voice_confirmed: 'Confirmed by voice',

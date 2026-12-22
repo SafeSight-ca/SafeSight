@@ -1,0 +1,62 @@
+import { HAZARD_TYPES } from '@/lib/hazards/findings';
+import type { HazardCheckRow, HazardSuggestionRow } from '@/lib/services/hazards';
+import { HazardCheckButton } from './HazardCheckButton';
+
+const RISK: Record<string, string> = { high: 'High risk', medium: 'Medium risk', low: 'Low risk' };
+const typeLabel = (t: string) => (HAZARD_TYPES as Record<string, string>)[t] ?? t;
+
+/**
+ * The AI hazard check on a record's photos (supervisors only). Shows each finding
+ * on its photo, and says plainly that "nothing found" is not "safe".
+ */
+export function HazardFindings({ recordId, photos, checks, suggestions, checksOn }: {
+  recordId: string;
+  photos: Array<{ id: string; url: string | null }>;
+  checks: HazardCheckRow[];
+  suggestions: HazardSuggestionRow[];
+  checksOn: boolean;
+}) {
+  const checked = new Set(checks.filter((c) => c.status === 'done').map((c) => c.evidence_id));
+  const unchecked = photos.filter((p) => !checked.has(p.id));
+  const failed = checks.filter((c) => c.status === 'failed' && !checked.has(c.evidence_id));
+  if (!checks.length && !checksOn) return null;
+  const url = new Map(photos.map((p) => [p.id, p.url]));
+  const models = [...new Set(checks.filter((c) => c.status === 'done').map((c) => (c.model_version === '1' ? c.model : `${c.model} (${c.model_version})`)))];
+  return (
+    <section className="card section hazard-check">
+      <div className="hazard-head">
+        <h2>AI hazard check</h2>
+        <span className="pill ai">AI suggestions · supervisors only</span>
+      </div>
+      {suggestions.length > 0 ? (
+        <div className="hazard-list">
+          {suggestions.map((s) => {
+            const src = url.get(s.evidence_id);
+            return (
+              <div key={s.id} className={`hazard-item risk-${s.risk_level}`}>
+                {src && (
+                  <div className="hazard-photo">
+                    <img src={src} alt="" />
+                    {s.box && <div className="hazard-box" style={{ left: `${s.box.x * 100}%`, top: `${s.box.y * 100}%`, width: `${s.box.w * 100}%`, height: `${s.box.h * 100}%` }} />}
+                  </div>
+                )}
+                <div>
+                  <div className="hazard-title"><span className={`pill risk ${s.risk_level}`}>{RISK[s.risk_level]}</span> {typeLabel(s.hazard_type)}</div>
+                  <p>{s.reason}</p>
+                  <p className="hint">{s.certainty === 'likely' ? 'Likely' : 'Possible'} · not checked by a person yet</p>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      ) : checked.size > 0 ? (
+        <p className="hint">The AI found nothing on {checked.size === 1 ? 'this photo' : `these ${checked.size} photos`}. This does not mean it is safe.</p>
+      ) : null}
+      {failed.length > 0 && <p className="hint bad-text">The check failed on {failed.length} photo{failed.length === 1 ? '' : 's'}.</p>}
+      {checksOn && unchecked.length > 0 && (
+        <HazardCheckButton recordId={recordId} label={checks.length ? `Check ${unchecked.length} more photo${unchecked.length === 1 ? '' : 's'}` : 'Check photos for hazards'} />
+      )}
+      {models.length > 0 && <p className="hint small">Checked by {models.join(', ')}. The AI only suggests: a person decides.</p>}
+    </section>
+  );
+}

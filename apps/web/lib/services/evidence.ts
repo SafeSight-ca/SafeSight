@@ -4,6 +4,7 @@ import { AppError, invalid, notAllowed, notFound } from '../errors';
 import { isReviewer, phaseOf } from '../workflow';
 import { evidencePath } from '../storage';
 import { assertLocationInProject, assetInProject } from './places';
+import { scheduleHazardCheck } from './hazards';
 
 export type EvidenceKind = 'photo' | 'voice_note' | 'reading' | 'clip';
 export type LinkPurpose = 'original' | 'repair' | 'requested_view' | 'supporting';
@@ -36,7 +37,7 @@ export interface CreateEvidenceInput {
  * Sending the same clientId again returns the saved item (safe offline retry).
  */
 export async function createEvidence(ctx: Ctx, input: CreateEvidenceInput) {
-  return withActor(ctx.db, actorOf(ctx), async (tx) => {
+  const result = await withActor(ctx.db, actorOf(ctx), async (tx) => {
     await roleIn(tx, input.projectId, ctx.userId);
     const existing = await one(tx, 'select * from evidence where client_id = $1', [input.clientId]);
     if (existing) {
@@ -64,6 +65,9 @@ export async function createEvidence(ctx: Ctx, input: CreateEvidenceInput) {
     );
     return { evidence, created: true };
   });
+  // A new photo gets a background hazard check (only when checks are turned on).
+  if (result.created && input.kind === 'photo' && input.fileRef) scheduleHazardCheck(ctx, result.evidence.id);
+  return result;
 }
 
 /** Whisper runs after the audio is saved. The transcript can be set once. */

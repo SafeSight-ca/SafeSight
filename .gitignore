@@ -26,3 +26,4 @@ apps/ios/Config/Local.xcconfig
 apps/web/next-env.d.ts
 apps/web/AGENTS.md
 evals/results/
+evals/hazards/photos/
