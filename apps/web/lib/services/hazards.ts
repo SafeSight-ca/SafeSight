@@ -28,6 +28,7 @@ export interface HazardSuggestionRow {
 }
 
 export const DISMISS_REASONS = {
+  crew: 'The worker said no',
   not_a_hazard: 'Not a hazard',
   already_handled: 'Already handled',
   wrong_place: 'Wrong place or item',
@@ -254,7 +255,7 @@ export async function acceptSuggestion(ctx: Ctx, input: { suggestionId: string; 
 
 /** Dismiss: not a hazard (or already handled). The reason is kept to measure the AI. */
 export async function dismissSuggestion(ctx: Ctx, input: { suggestionId: string; reason: DismissReason; note?: string }) {
-  if (!(input.reason in DISMISS_REASONS)) throw invalid('choose a reason');
+  if (!(input.reason in DISMISS_REASONS) || input.reason === 'crew') throw invalid('choose a reason');
   const s = await one<HazardSuggestionRow>(ctx.db, 'select * from hazard_suggestions where id = $1', [input.suggestionId]);
   if (!s) throw notFound('suggestion');
   await ctx.db.transaction((tx) => reviewerIn(tx, s.project_id, ctx.userId));
@@ -381,6 +382,63 @@ export async function hazardSummary(ctx: Ctx, input: { projectId: string }) {
             (select count(*) from hazard_checks where project_id = $1 and created_at > now() - interval '1 day')::int as checked_last_day`,
     [input.projectId]);
   return { waiting: r.waiting, high: r.high, overnight: r.overnight, checkedLastDay: r.checked_last_day };
+}
+
+// ---- On the glasses, Quiet mode (step 3) ---------------------------------------------
+
+/**
+ * A quick look at a photo for Safi, during a conversation: the fast model, at most
+ * `ms` milliseconds. Returns null when checks are off, it fails or it is too slow,
+ * so a conversation never waits long and never breaks because of the AI.
+ */
+export async function quickHazards(ctx: Ctx, evidenceId: string, ms = 8000, models: HazardModels = hazardModels()): Promise<HazardSuggestionRow[] | null> {
+  if (!models.fast || !ctx.storage) return null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const slow = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), ms); });
+  try {
+    const out = await Promise.race([checkPhoto(ctx, { evidenceId, level: 'fast', escalate: false }, models).catch(() => null), slow]);
+    return out && out.check?.status === 'done' ? out.suggestions : null;
+  } finally { clearTimeout(timer); }
+}
+
+const RISK_RANK: Record<string, number> = { low: 0, medium: 1, high: 2 };
+export const riskAbove = (a: string, b: string) => (RISK_RANK[a] ?? 1) > (RISK_RANK[b] ?? 1);
+
+/**
+ * The worker said yes (in a later reply) to a hazard Safi read out: it becomes a
+ * safety observation draft, origin "AI suggestion, accepted by a person".
+ */
+export async function acceptSuggestionByCrew(ctx: Ctx, input: { suggestionId: string; locationId: string; assetId?: string; locationSource: 'voice_confirmed' | 'qr_scanned' }) {
+  const s = await one<HazardSuggestionRow & { captured_at: string }>(ctx.db,
+    'select s.*, e.captured_at from hazard_suggestions s join evidence e on e.id = s.evidence_id where s.id = $1', [input.suggestionId]);
+  if (!s) throw notFound('suggestion');
+  if (s.status === 'accepted' && s.record_id) return { recordId: s.record_id, created: false, missingFields: [] as string[] };
+  if (s.status === 'dismissed') throw new AppError('CONFLICT', 'this suggestion was dismissed');
+  const draft = await createDraft(ctx, {
+    clientId: s.id, projectId: s.project_id, type: 'safety_observation', locationId: input.locationId, assetId: input.assetId,
+    description: s.reason, fields: { hazard_type: s.hazard_type, risk_level: s.risk_level }, evidenceIds: [s.evidence_id],
+    origin: 'ai_suggested_crew_accepted', personConfirmed: true, locationSource: input.locationSource, capturedAt: s.captured_at,
+  });
+  const recordId = (draft.record as { id: string }).id;
+  await ctx.db.query(`update hazard_suggestions set status = 'accepted', record_id = $2, decided_by = $3, decided_at = now() where id = $1 and status = 'new'`,
+    [s.id, recordId, ctx.userId]);
+  return { recordId, created: draft.created, missingFields: draft.missingFields };
+}
+
+/**
+ * The worker said no. Low and medium: dismissed, with their reason. High risk: it stays
+ * in the supervisors' list (plan decision: a "no" on a high risk still reaches a supervisor).
+ */
+export async function crewSaysNo(ctx: Ctx, input: { suggestionId: string; reason?: string }) {
+  const s = await one<HazardSuggestionRow>(ctx.db, 'select * from hazard_suggestions where id = $1', [input.suggestionId]);
+  if (!s) throw notFound('suggestion');
+  await ctx.db.transaction((tx) => roleIn(tx, s.project_id, ctx.userId));
+  if (s.status !== 'new') return { kept: false };
+  if (s.risk_level === 'high') return { kept: true };
+  const why = (input.reason ?? '').trim().slice(0, 200);
+  await ctx.db.query(`update hazard_suggestions set status = 'dismissed', dismiss_reason = $2, decided_by = $3, decided_at = now() where id = $1 and status = 'new'`,
+    [s.id, `crew${why ? `: ${why}` : ''}`, ctx.userId]);
+  return { kept: false };
 }
 
 /** The Watch mode gate (proposed values in the plan, to agree with the company). */

@@ -85,7 +85,13 @@ export interface Tools {
   /** Phase 8: one answer (pass, fail, na, a reading, this turn's photo). A failed step makes its own draft. */
   /** Phase 8: the assignee says the repair is done (photo, read-back, then confirmed: true). Event submit_repair. */
   submit_repair(input: { recordId?: UUID; confirmed?: boolean }): Promise<ToolResult<{ needsConfirmation?: boolean; askFirst?: string; status?: string }>>;
-  answer_checklist_step(input: { result?: 'pass' | 'fail' | 'na'; reading?: number; note?: string }): Promise<ToolResult<{ next?: { step: number; of: number; ask: string }; summary?: string }>>;
+  answer_checklist_step(input: { result?: 'pass' | 'fail' | 'na'; reading?: number; note?: string; confirmed?: boolean }): Promise<ToolResult<{ next?: { step: number; of: number; ask: string }; summary?: string; notSaved?: boolean; askFirst?: string }>>;
+  /** Hazard identification step 3: only when asked, looks at this turn's photo; up to 3 possible hazards to read out. */
+  check_area(input: Record<string, never>): Promise<ToolResult<{ found: number; hazards?: { n: number; hazard: string; risk: string; sure: string; what: string }[]; askFirst?: string; say?: string }>>;
+  /** The worker said yes (next reply) to a hazard read out by check_area: a safety observation draft, origin crew-accepted. */
+  report_hazard(input: { n?: number }): Promise<ToolResult<{ drafts: number; missing: string[] }>>;
+  /** The worker said no to a hazard read out by check_area. High risk still reaches a supervisor. */
+  dismiss_hazard(input: { n?: number; reason?: string }): Promise<ToolResult<{ say: string }>>;
 }
 
 export type ToolName = keyof Tools;
@@ -93,4 +99,5 @@ export const TOOL_NAMES: readonly ToolName[] = [
   'find_location', 'confirm_location', 'find_asset', 'capture_evidence', 'search_documents',
   'find_open_items', 'draft_record', 'update_record', 'request_evidence', 'submit_for_review', 'get_my_tasks',
   'send_requested_photo', 'start_checklist', 'answer_checklist_step', 'submit_repair',
+  'check_area', 'report_hazard', 'dismiss_hazard',
 ] as const;

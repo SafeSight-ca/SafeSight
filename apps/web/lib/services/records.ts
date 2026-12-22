@@ -49,6 +49,12 @@ export interface CreateDraftInput {
   origin: Origin;
   locationSource: LocationSource;
   capturedAt?: string;
+  /**
+   * Server code only (never from a request or the model): the worker said yes, in a
+   * later reply, to a hazard Safi read out. Lets Safi record "AI suggestion, accepted
+   * by a person" on their behalf; History still shows it was done via Safi.
+   */
+  personConfirmed?: boolean;
 }
 
 /**
@@ -58,7 +64,7 @@ export interface CreateDraftInput {
 export async function createDraft(ctx: Ctx, input: CreateDraftInput) {
   const result = await withActor(ctx.db, actorOf(ctx), async (tx) => {
     await roleIn(tx, input.projectId, ctx.userId);
-    if (ctx.actorType === 'ai' && (input.origin === 'ai_suggested_crew_accepted' || input.origin === 'ai_suggested_reviewer_accepted')) {
+    if (ctx.actorType === 'ai' && (input.origin === 'ai_suggested_reviewer_accepted' || (input.origin === 'ai_suggested_crew_accepted' && !input.personConfirmed))) {
       throw notAllowed('only a person can accept an AI suggestion');
     }
 

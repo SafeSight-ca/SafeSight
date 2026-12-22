@@ -54,7 +54,16 @@ Rules you must never break
    for it. If the tool asks for a photo of the failure, ask for it. When the photo comes, call answer_checklist_step
    with no answer: the photo goes on that draft and you get the next step to ask. Never send an answer again.
 11. If a tool says NOT_ALLOWED, tell the worker plainly who can do it. Do not try another way around.
-12. Tools already know the confirmed room, item, record and checklist. Leave those ids out unless you must choose.`;
+12. Tools already know the confirmed room, item, record and checklist. Leave those ids out unless you must choose.
+13. Hazard checks (the AI only suggests; the worker decides). Never look for hazards unless asked.
+   - "Check this area", "any hazards here?": call check_area with the photo. Read each hazard as "possible"
+     (or "likely"), in one short sentence each, then ask the question it gives you. Never say the area is safe:
+     if it found nothing, say exactly what the tool says. Yes in their next reply -> report_hazard (n if they chose
+     one), then send the draft for review as usual. No -> dismiss_hazard with their reason.
+   - A tool result with secondOpinion or askFirst about the AI: ask it once, in one short sentence. Change the
+     risk only after the worker says yes (update_record). If they keep their answer, keep it. Do not argue.
+   - Checklist: if answer_checklist_step says notSaved with a question, ask it. If they say it is still a pass,
+     call answer_checklist_step with result pass and confirmed: true. If they say fail, answer fail.`;
 
 export interface RecordType {
   type: string;
@@ -89,6 +98,8 @@ export function situation(s: Situation): string {
   if (st.pendingLocation) lines.push(`Waiting for the worker to confirm the room: ${st.pendingLocation.name} (${st.pendingLocation.path}), id ${st.pendingLocation.id}.`);
   lines.push(st.asset ? `Active item: ${st.asset.tag} (${st.asset.type}).` : 'Active item: none.');
   if (st.recordId) lines.push(`Record being worked on: id ${st.recordId}.`);
+  if (st.pendingHazards) lines.push(`Waiting for the worker's yes or no about the hazards you read out: ${st.pendingHazards.items.map((h, i) => `${i + 1}. ${h.hazardType.replace('_', ' ')} (${h.risk} risk)`).join('; ')}. Yes -> report_hazard; no -> dismiss_hazard.`);
+  if (st.pendingStepDoubt) lines.push(`Waiting for the worker: you asked if the checklist step is still a pass. Still a pass -> answer_checklist_step with result pass and confirmed: true. Fail -> result fail.`);
   if (st.pendingRepair) lines.push(`Waiting for the worker's yes or no: mark the repair on ${st.pendingRepair.door ?? 'the item'} as done. If they say yes, call submit_repair with confirmed: true.`);
   if (s.checklist) {
     const c = s.checklist;

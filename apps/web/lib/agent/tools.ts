@@ -11,6 +11,11 @@ import { createDraft, findOpenItems, getRecord, relinkRecord, submitForReview, t
 import { getMyTasks } from '../services/tasks';
 import { answerStep, getRun, startChecklist, type RunView } from '../services/checklists';
 import type { AgentState } from './session';
+import { acceptSuggestionByCrew, checkPhoto, crewSaysNo, quickHazards, riskAbove } from '../services/hazards';
+import { HAZARD_TYPES } from '../hazards/findings';
+import { hazardModels } from '../hazards/models';
+
+const hazardLabel = (t: string) => ((HAZARD_TYPES as Record<string, string>)[t] ?? t).toLowerCase();
 
 export interface ToolCallLog { tool: string; input: unknown; ok: boolean; code?: string; detail?: string; ask?: string }
 
@@ -38,6 +43,10 @@ interface TurnScratch {
   explicitCapture?: boolean;
   /** submit_repair read a repair back this turn (its yes must come in a later turn). */
   repairAsked?: boolean;
+  /** check_area read hazards out this turn (the worker's yes must come in a later turn). */
+  hazardsAsked?: boolean;
+  /** answer_checklist_step questioned a pass this turn. */
+  doubtAsked?: boolean;
 }
 const scratch = new WeakMap<AgentToolsContext, TurnScratch>();
 const scratchOf = (t: AgentToolsContext) => {
@@ -210,8 +219,10 @@ export function agentTools(t: AgentToolsContext) {
         state.recordId = r.id;
         state.evidenceIds = [];
         const prompts = await missingPrompts(ctx, r.id, missingFields);
+        const second = type === 'safety_observation' ? await secondOpinion(t, evidenceIds, fields) : undefined;
         return {
           ok: true, status: 'draft', missing: missingFields, ...(prompts[0] ? { ask: prompts[0] } : {}),
+          ...(second ? { secondOpinion: second } : {}),
           ...(existingOpen.length ? { note: `This ${state.asset?.type ?? 'item'} already has ${existingOpen.length} other open record(s). Mention it.` } : {}),
         };
       }),
@@ -311,10 +322,13 @@ export function agentTools(t: AgentToolsContext) {
         result: z.enum(['pass', 'fail', 'na']).optional(),
         reading: z.number().optional().describe('For steps that ask for a number'),
         note: z.string().optional().describe('What the worker said about a failure'),
+        confirmed: z.boolean().optional().describe('true when the worker said "still a pass" after you asked about the AI doubt'),
       }),
-      execute: guarded(t, 'answer_checklist_step', async ({ result, reading, note }: { result?: 'pass' | 'fail' | 'na'; reading?: number; note?: string }) => {
+      execute: guarded(t, 'answer_checklist_step', async ({ result, reading, note, confirmed }: { result?: 'pass' | 'fail' | 'na'; reading?: number; note?: string; confirmed?: boolean }) => {
         if (!state.checklistRunId) return fail('NOT_FOUND', 'no checklist in progress', 'Which checklist should we start?');
-        const photo = t.attachments.find((a) => a.kind === 'photo');
+        const doubt = state.pendingStepDoubt?.runId === state.checklistRunId && !scratchOf(t).doubtAsked ? state.pendingStepDoubt : undefined;
+        if (doubt) delete state.pendingStepDoubt;
+        const photo = t.attachments.find((a) => a.kind === 'photo') ?? (doubt ? { evidenceId: doubt.evidenceId, kind: 'photo' as const } : undefined);
         // What this turn captured belongs to this answer, not to a later new draft.
         const sc = scratchOf(t);
         const thisTurn = new Set([...(sc.captured ?? []), ...t.attachments.map((a) => a.evidenceId)]);
@@ -328,8 +342,18 @@ export function agentTools(t: AgentToolsContext) {
           state.recordId = waiting;
           return { ok: true, photoAdded: 'The photo is on the deficiency draft for the failed step. No step was answered.', ...nextOf(await getRun(ctx, { runId: state.checklistRunId })) };
         }
+        // A "pass" with a photo where the AI sees a possible hazard: ask once before saving (answers cannot be changed).
+        if (result === 'pass' && photo && !confirmed && !doubt) {
+          const seen = (await quickHazards(ctx, photo.evidenceId))?.filter((h) => h.risk_level !== 'low') ?? [];
+          if (seen.length) {
+            const h = seen.sort((a, b) => (riskAbove(a.risk_level, b.risk_level) ? -1 : 1))[0];
+            state.pendingStepDoubt = { runId: state.checklistRunId, evidenceId: photo.evidenceId, note };
+            sc.doubtAsked = true;
+            return { ok: true, notSaved: true, askFirst: `The photo may show a ${hazardLabel(h.hazard_type)} hazard: ${h.reason}. Still a pass?`, why: 'AI suggestion, the worker decides. Ask once; save their answer next reply (pass with confirmed: true, or fail).' };
+          }
+        }
         try {
-          const out = await answerStep(ctx, { runId: state.checklistRunId, result, value: reading, note, evidenceId: photo?.evidenceId });
+          const out = await answerStep(ctx, { runId: state.checklistRunId, result, value: reading, note: note ?? doubt?.note, evidenceId: photo?.evidenceId });
           if (out.createdRecordId) state.recordId = out.createdRecordId;
           if (out.createdRecordId && out.missing.includes('photo')) state.checklistPhotoFor = out.createdRecordId;
           const prompts = out.createdRecordId ? await missingPrompts(ctx, out.createdRecordId, out.missing) : [];
@@ -396,6 +420,76 @@ export function agentTools(t: AgentToolsContext) {
         state.pendingRepair = { recordId: id, evidenceId, door };
         sc.repairAsked = true;
         return { ok: true, needsConfirmation: true, askFirst: `Mark the repair on ${door ?? 'this item'} as done, with this photo?` };
+      }),
+    }),
+
+    check_area: tool({
+      description: 'Only when the worker asks ("check this area", "any hazards here?"): look at this turn\'s photo for possible safety hazards. Returns up to 3 to read out, then ask "Should I report it?". Nothing found never means safe.',
+      inputSchema: z.object({}),
+      execute: guarded(t, 'check_area', async () => {
+        const photo = t.attachments.find((a) => a.kind === 'photo');
+        if (!photo) return fail('MISSING_FIELDS', 'no photo in this turn', 'Take a photo of the area and say check it.');
+        const sc = scratchOf(t);
+        // This photo is for the check: it does not start a draft by itself.
+        sc.captured = [...new Set([...(sc.captured ?? []), photo.evidenceId])];
+        state.evidenceIds = (state.evidenceIds ?? []).filter((id) => id !== photo.evidenceId);
+        const models = hazardModels();
+        if (!models.standard && !models.fast) return fail('CONFLICT', 'hazard checks are not turned on for this project', undefined);
+        // The standard model, unless it is the same as the fast one (then the fast check is reused, not repeated).
+        const same = models.fast && models.standard && models.fast.name === models.standard.name && models.fast.version === models.standard.version;
+        const out = await checkPhoto(ctx, { evidenceId: photo.evidenceId, level: models.standard && !same ? 'standard' : 'fast', escalate: false }, models);
+        if (out.check?.status !== 'done') return fail('CONFLICT', 'the hazard check did not work this time; the photo is saved', undefined);
+        const top = [...out.suggestions].sort((a, b) => (riskAbove(a.risk_level, b.risk_level) ? -1 : riskAbove(b.risk_level, a.risk_level) ? 1 : 0)).slice(0, 3);
+        if (!top.length) {
+          delete state.pendingHazards;
+          return { ok: true, found: 0, say: "I didn't spot a hazard in this photo. That does not mean it is safe: trust your own check." };
+        }
+        state.pendingHazards = { evidenceId: photo.evidenceId, items: top.map((h) => ({ suggestionId: h.id, hazardType: h.hazard_type, risk: h.risk_level, reason: h.reason })) };
+        sc.hazardsAsked = true;
+        return {
+          ok: true, found: top.length,
+          hazards: top.map((h, i) => ({ n: i + 1, hazard: hazardLabel(h.hazard_type), risk: h.risk_level, sure: h.certainty, what: h.reason })),
+          askFirst: top.length === 1 ? 'Should I report it?' : 'Should I report them? You can say which.',
+          rule: 'Say "possible" (or "likely" when sure is likely). Never say the area is safe.',
+        };
+      }),
+    }),
+
+    report_hazard: tool({
+      description: 'The worker said yes, in their reply after check_area, to reporting a hazard you read out. Makes a safety observation draft with the photo. Leave n out to report all of them.',
+      inputSchema: z.object({ n: z.number().int().min(1).max(3).optional().describe('Which one (1, 2 or 3), if the worker chose') }),
+      execute: guarded(t, 'report_hazard', async ({ n }: { n?: number }) => {
+        const p = state.pendingHazards;
+        if (!p || scratchOf(t).hazardsAsked) return fail('INVALID', 'read the hazards out with check_area and wait for the worker\'s yes first');
+        if (!state.location) return fail('MISSING_FIELDS', 'no confirmed room', 'Which room is this?');
+        const chosen = n ? p.items.slice(n - 1, n) : p.items;
+        if (!chosen.length) return fail('INVALID', `there is no hazard number ${n}`);
+        delete state.pendingHazards;
+        const made: string[] = [];
+        let missing: string[] = [];
+        for (const h of chosen) {
+          const out = await acceptSuggestionByCrew(ctx, { suggestionId: h.suggestionId, locationId: state.location.id, assetId: state.asset?.id, locationSource: state.location.source });
+          made.push(out.recordId);
+          missing = out.missingFields;
+        }
+        state.recordId = made.at(-1);
+        // Those not chosen: the worker did not want them reported.
+        for (const h of p.items.filter((x) => !chosen.includes(x))) await crewSaysNo(ctx, { suggestionId: h.suggestionId, reason: 'not chosen' });
+        return { ok: true, drafts: made.length, missing, next: made.length > 1 ? 'Each draft goes to review with submit_for_review.' : undefined };
+      }),
+    }),
+
+    dismiss_hazard: tool({
+      description: 'The worker said no to a hazard you read out after check_area (not a hazard, already handled...). Leave n out for all of them.',
+      inputSchema: z.object({ n: z.number().int().min(1).max(3).optional(), reason: z.string().optional().describe('Their reason, in a few words') }),
+      execute: guarded(t, 'dismiss_hazard', async ({ n, reason }: { n?: number; reason?: string }) => {
+        const p = state.pendingHazards;
+        if (!p || scratchOf(t).hazardsAsked) return fail('INVALID', 'there is no hazard waiting for an answer');
+        delete state.pendingHazards;
+        const chosen = n ? p.items.slice(n - 1, n) : p.items;
+        let kept = 0;
+        for (const h of chosen) if ((await crewSaysNo(ctx, { suggestionId: h.suggestionId, reason })).kept) kept++;
+        return { ok: true, ...(kept ? { say: 'OK, not reported. Because it may be high risk, your supervisor will still take a look.' } : { say: 'OK, not reported.' }) };
       }),
     }),
 
@@ -474,4 +568,21 @@ async function missingPrompts(ctx: Ctx, recordId: string, missing: string[]): Pr
     one<{ definition: { missing_field_prompts?: Record<string, string> } }>(tx,
       'select w.definition from records r join workflow_definitions w on w.id = r.workflow_definition_id where r.id = $1', [recordId]));
   return missing.map((f) => def?.definition.missing_field_prompts?.[f] ?? `Please add the ${f}.`);
+}
+
+/**
+ * When a worker reports a safety hazard with a photo: if the AI sees the same kind of
+ * hazard at a higher risk than the worker said, Safi asks once. Never changes anything.
+ */
+async function secondOpinion(t: AgentToolsContext, evidenceIds: string[], fields?: Record<string, string | number>): Promise<string | undefined> {
+  const type = typeof fields?.hazard_type === 'string' ? fields.hazard_type : undefined;
+  const risk = typeof fields?.risk_level === 'string' ? fields.risk_level : undefined;
+  if (!type || !risk) return undefined;
+  const photos = await t.ctx.db.query<{ id: string }>(`select id from evidence where id = any(string_to_array($1, ',')::uuid[]) and kind = 'photo'`, [evidenceIds.join(',') || '00000000-0000-0000-0000-000000000000']);
+  for (const p of photos) {
+    const seen = await quickHazards(t.ctx, p.id);
+    const higher = seen?.filter((h) => h.hazard_type === type && riskAbove(h.risk_level, risk)).sort((a, b) => (riskAbove(a.risk_level, b.risk_level) ? -1 : 1))[0];
+    if (higher) return `It looks like it may be ${higher.risk_level} risk: ${higher.reason}. Change it to ${higher.risk_level}? (Ask once. Change it with update_record only if the worker says yes.)`;
+  }
+  return undefined;
 }

@@ -20,6 +20,10 @@ export interface AgentState {
   checklistPhotoFor?: string;
   /** A repair the worker said is done, read back and waiting for their yes. */
   pendingRepair?: { recordId: string; evidenceId: string; door: string | null };
+  /** Hazards Safi read out after "check this area", waiting for the worker's yes or no (next reply only). */
+  pendingHazards?: { evidenceId: string; items: { suggestionId: string; hazardType: string; risk: string; reason: string }[] };
+  /** A checklist "pass" Safi questioned because the AI saw a possible hazard in its photo (next reply only). */
+  pendingStepDoubt?: { runId: string; evidenceId: string; note?: string };
 }
 
 export interface AgentSession {
