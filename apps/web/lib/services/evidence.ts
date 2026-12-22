@@ -66,7 +66,7 @@ export async function createEvidence(ctx: Ctx, input: CreateEvidenceInput) {
     return { evidence, created: true };
   });
   // A new photo gets a background hazard check (only when checks are turned on).
-  if (result.created && input.kind === 'photo' && input.fileRef) scheduleHazardCheck(ctx, result.evidence.id);
+  if (result.created && input.kind === 'photo' && input.fileRef) scheduleHazardCheck(ctx, result.evidence.id, input.projectId);
   return result;
 }
 

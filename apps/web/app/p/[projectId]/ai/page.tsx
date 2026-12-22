@@ -4,7 +4,7 @@ import { projectPage } from '@/lib/page-context';
 import { hazardAccuracy, listSuggestions, WATCH_GATE, DISMISS_REASONS } from '@/lib/services/hazards';
 import { listLocations, locationPaths } from '@/lib/services/places';
 import { HAZARD_TYPES } from '@/lib/hazards/findings';
-import { hazardModels } from '@/lib/hazards/models';
+import { modelStatuses } from '@/lib/services/hazard-models';
 import { Empty } from '@/components/Bits';
 import { SuggestionCard } from '@/components/SuggestionCard';
 import { ago } from '@/components/AlertList';
@@ -23,7 +23,7 @@ export default async function AiSuggestions({ params, searchParams }: { params: 
   const view = (sp.view && sp.view in VIEWS ? sp.view : 'new') as keyof typeof VIEWS;
   const { ctx, project } = await projectPage(projectId);
   if (project.role !== 'reviewer' && project.role !== 'admin') notFound();
-  const on = !!hazardModels().fast;
+  const on = (await modelStatuses(ctx, { projectId })).models.some((m) => m.enabled && m.ready);
 
   const head = (
     <div className="page-head">
@@ -31,7 +31,7 @@ export default async function AiSuggestions({ params, searchParams }: { params: 
         <h1>AI suggestions</h1>
         <p className="sub">
           Possible hazards the AI saw in site photos. Only supervisors see them. Accept one to make it a safety observation, or dismiss it with a reason.
-          {!on && <> <strong>Photo checks are off</strong> (HAZARD_CHECKS=on turns them on).</>}
+          {!on && <> <strong>Photo checks are off</strong> (<Link href={`/p/${projectId}/setup/models`}>choose AI models</Link>).</>}
         </p>
       </div>
       <div className="tabs">{(Object.keys(VIEWS) as Array<keyof typeof VIEWS>).map((k) => <Link key={k} href={`?view=${k}`} className={k === view ? 'on' : undefined}>{VIEWS[k]}</Link>)}</div>

@@ -18,7 +18,7 @@ reads the JSON in the answer, cleans it, and returns it in SafeSight's format.
 |---|---|---|---|
 | fast | "check this area" on site (Safi answers right away) | 20 s (Safi waits 8 s) | small VLM |
 | standard | AI check on new photos, AI check button | 60 s | fine-tuned Qwen3-VL |
-| deep | overnight check (`scripts/hazard-worker.mjs`) | 10 min | multi-agent VLM |
+| deep | new photos, from the Spark (`scripts/hazard-worker.mjs`) | 10 min | multi-agent VLM |
 
 A level with no server set uses Claude. You can change one level at a time.
 
@@ -61,7 +61,7 @@ HAZARD_STANDARD_URL=http://localhost:8787 HAZARD_MODEL_TOKEN=<TOKEN> npm run eva
 
 Turn it on only if it is right at least as often as Claude and misses fewer high-risk hazards.
 
-## 4a. Overnight check only (nothing to open to the internet)
+## 4a. Check new photos from the Spark (nothing to open to the internet)
 
 The worker runs on the Spark and talks to `localhost`:
 
@@ -70,6 +70,16 @@ SAFESIGHT_URL=https://app.safesight.ca HAZARD_WORKER_TOKEN=<same as in Vercel> \
 MODEL_URL=http://localhost:8787 MODEL_TOKEN=<TOKEN> MODEL_NAME=multi-agent-vlm MODEL_VERSION=2026-12 \
 node scripts/hazard-worker.mjs
 ```
+
+Run it every 5 minutes with a systemd timer. With no new photos it stops at once.
+
+More than one model: set `MODELS=small-model,big-model` for both the model server and the
+worker. Each model checks every new photo, in this order.
+
+**Turn models on or off:** in the app, Setup → AI models (admins, per project). A new Spark
+model needs three things: the model in LM Studio / vLLM, its name in `MODELS`, and a line in
+`apps/web/lib/hazards/catalog.ts` so it gets a switch. A model without a line has no switch
+and checks every project. A failed photo is tried again after 30 minutes, at most 3 times.
 
 ## 4b. Fast or standard level (live in the app)
 

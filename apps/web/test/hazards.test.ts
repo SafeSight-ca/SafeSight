@@ -216,7 +216,9 @@ test('the overnight worker: a key is needed, it gets unchecked photos, its resul
   assert.equal(out.suggestions, 1);
   await saveWorkerResult(db, { evidenceId: a, ...q, findings: [{ hazardType: 'electrical', riskLevel: 'high', reason: 'again' }] });
   await saveWorkerResult(db, { evidenceId: b, ...q, error: 'model timed out' });
-  assert.deepEqual((await hazardQueue(db, fakeStorage, q)).photos.map((p) => p.evidenceId), [b], 'a failed photo is tried again next night');
+  assert.deepEqual((await hazardQueue(db, fakeStorage, q)).photos, [], 'a failed photo waits before it is tried again');
+  await db.query(`update hazard_checks set created_at = now() - interval '31 minutes' where status = 'failed'`);
+  assert.deepEqual((await hazardQueue(db, fakeStorage, q)).photos.map((p) => p.evidenceId), [b], 'then it is tried again');
   assert.equal((await hazardQueue(db, fakeStorage, { ...q, version: '8' })).photos.length, 2, 'a new model version checks everything again');
   const [{ n }] = await db.query<{ n: number }>(`select count(*)::int as n from hazard_suggestions where evidence_id = $1`, [a]);
   assert.equal(n, 1, 'saved once');
@@ -245,4 +247,16 @@ test('accuracy: right, missed and high-risk missed per model', async () => {
   assert.deepEqual(acc.types, [{ hazard_type: 'fall', suggested: 2, accepted: 1, dismissed: 1 }]);
   assert.deepEqual(acc.reasons, [{ reason: 'not_a_hazard', n: 1 }]);
   await assert.rejects(hazardAccuracy(as(db, IDS.workerA), { projectId: P }), /supervisors/);
+});
+
+test('a photo that keeps failing is tried at most 3 times', async () => {
+  const db = await createTestDb();
+  const a = await placedPhoto(db);
+  const q = { level: 'deep' as const, model: 'multi-agent', version: '7' };
+  for (let i = 0; i < 3; i++) {
+    assert.equal((await hazardQueue(db, fakeStorage, q)).photos.length, 1, `try ${i + 1}`);
+    await saveWorkerResult(db, { evidenceId: a, ...q, error: 'broken' });
+    await db.query(`update hazard_checks set created_at = now() - interval '2 hours'`);
+  }
+  assert.equal((await hazardQueue(db, fakeStorage, q)).photos.length, 0);
 });
