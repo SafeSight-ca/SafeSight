@@ -14,7 +14,7 @@ const Body = z.object({
   durationMs: z.number().int().min(0).optional(),
 });
 
-/** The overnight worker sends what its model found on one photo (see /api/hazards/queue). */
+/** The hazard worker (the Spark) sends what its model found on one photo (see /api/hazards/queue). */
 export async function POST(req: Request) {
   if (!workerTokenOk(req.headers.get('authorization'))) return NextResponse.json({ error: { code: 'UNAUTHENTICATED', message: 'worker token missing or wrong' } }, { status: 401 });
   const parsed = Body.safeParse(await req.json().catch(() => null));

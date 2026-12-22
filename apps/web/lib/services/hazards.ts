@@ -57,7 +57,7 @@ const doneCheck = (tx: Queryable, evidenceId: string, level: HazardLevel, model:
     [evidenceId, level, model, version]);
 
 /**
- * Saves one check and its findings. Used by the app's own checks and by the overnight
+ * Saves one check and its findings. Used by the app's own checks and by the Spark
  * worker's results. A photo is checked once per level and model version.
  */
 export async function saveCheck(
@@ -272,7 +272,7 @@ export async function dismissSuggestion(ctx: Ctx, input: { suggestionId: string;
   return { dismissed: true };
 }
 
-// ---- Overnight check by a worker (for example on the DGX Spark) ---------------------
+// ---- Deep check by a worker (the DGX Spark, every few minutes) ----------------------
 
 /** The worker's key: HAZARD_WORKER_TOKEN. Without it the worker routes are closed. */
 export function workerTokenOk(header: string | null): boolean {
@@ -398,17 +398,17 @@ export async function hazardAccuracy(ctx: Ctx, input: { projectId: string }) {
   return { models, types, reasons };
 }
 
-/** For the Today page: waiting suggestions, high risk, and what the overnight (deep) check added. */
+/** For the Today page: waiting suggestions, high risk, and what the deep check (the Spark worker) added in the last day. */
 export async function hazardSummary(ctx: Ctx, input: { projectId: string }) {
   await ctx.db.transaction((tx) => reviewerIn(tx, input.projectId, ctx.userId));
-  const [r] = await ctx.db.query<{ waiting: number; high: number; overnight: number; checked_last_day: number }>(
+  const [r] = await ctx.db.query<{ waiting: number; high: number; deep: number; checked_last_day: number }>(
     `select (select count(*) from hazard_suggestions where project_id = $1 and status = 'new')::int as waiting,
             (select count(*) from hazard_suggestions where project_id = $1 and status = 'new' and risk_level = 'high')::int as high,
             (select count(*) from hazard_suggestions s join hazard_checks c on c.id = s.check_id
-              where s.project_id = $1 and s.status = 'new' and c.level = 'deep' and s.created_at > now() - interval '1 day')::int as overnight,
+              where s.project_id = $1 and s.status = 'new' and c.level = 'deep' and s.created_at > now() - interval '1 day')::int as deep,
             (select count(*) from hazard_checks where project_id = $1 and created_at > now() - interval '1 day')::int as checked_last_day`,
     [input.projectId]);
-  return { waiting: r.waiting, high: r.high, overnight: r.overnight, checkedLastDay: r.checked_last_day };
+  return { waiting: r.waiting, high: r.high, deep: r.deep, checkedLastDay: r.checked_last_day };
 }
 
 // ---- On the glasses, Quiet mode (step 3) ---------------------------------------------

@@ -133,7 +133,7 @@ test('with checks on, a new photo is checked in the background', async () => {
   } finally { setHazardModelsForTests(undefined); }
 });
 
-// ---- Step 2: the suggestions list, the overnight worker, accuracy -------------------
+// ---- Step 2: the suggestions list, the Spark worker, accuracy -------------------
 
 import { acceptSuggestion, dismissSuggestion, hazardAccuracy, hazardQueue, hazardSummary, listSuggestions, saveWorkerResult, workerTokenOk } from '../lib/services/hazards';
 import { createDraft } from '../lib/services/records';
@@ -192,10 +192,10 @@ test('the list shows high risk first, with the photo place and a summary for Tod
   assert.equal(items[0].photo_url, `https://storage.test/download/${(await db.query<{ file_ref: string }>('select file_ref from evidence where id = $1', [id]))[0].file_ref}`);
   assert.deepEqual([counts.waiting, counts.high], [2, 1]);
   const sum = await hazardSummary(as(db, IDS.supervisor), { projectId: P });
-  assert.deepEqual([sum.waiting, sum.high, sum.overnight], [2, 1, 0]);
+  assert.deepEqual([sum.waiting, sum.high, sum.deep], [2, 1, 0]);
 });
 
-test('the overnight worker: a key is needed, it gets unchecked photos, its results are saved once', async () => {
+test('the Spark worker: a key is needed, it gets unchecked photos, its results are saved once', async () => {
   const before = process.env.HAZARD_WORKER_TOKEN;
   process.env.HAZARD_WORKER_TOKEN = 'k'.repeat(32);
   try {
@@ -222,7 +222,7 @@ test('the overnight worker: a key is needed, it gets unchecked photos, its resul
   assert.equal((await hazardQueue(db, fakeStorage, { ...q, version: '8' })).photos.length, 2, 'a new model version checks everything again');
   const [{ n }] = await db.query<{ n: number }>(`select count(*)::int as n from hazard_suggestions where evidence_id = $1`, [a]);
   assert.equal(n, 1, 'saved once');
-  assert.equal((await hazardSummary(as(db, IDS.supervisor), { projectId: P })).overnight, 1);
+  assert.equal((await hazardSummary(as(db, IDS.supervisor), { projectId: P })).deep, 1);
   await assert.rejects(saveWorkerResult(db, { evidenceId: a, level: 'deep', model: 'x', version: '1', findings: [{ nope: 1 }] }), /answer format/);
 });
 

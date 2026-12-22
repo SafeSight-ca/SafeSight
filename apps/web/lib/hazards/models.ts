@@ -6,7 +6,7 @@ import { HAZARD_TYPES, LEVELS, normalizeFindings, type Finding, type HazardLevel
  * Hazard models behind one small interface, at three speed levels:
  *   fast      about 2 s   (Jev or the small VLM)        on the glasses, both modes
  *   standard  about 10 s  (fine-tuned Qwen3-VL)          "check this area", the dashboard
- *   deep      minutes     (multi-agent VLM)              overnight
+ *   deep      minutes     (Spark models, worker)         every 5 min
  *
  * Settings (.env / Vercel):
  *   HAZARD_CHECKS=on                 turns photo checks on (off by default: each check costs a model call)

@@ -5,7 +5,7 @@ import { AppError } from '@/lib/errors';
 import type { HazardLevel } from '@/lib/hazards/findings';
 
 /**
- * The overnight worker (for example on the DGX Spark) asks which photos still need a
+ * The hazard worker (the DGX Spark, every 5 minutes) asks which photos still need a
  * check by its model. GET ?level=deep&model=<name>&version=<v>&since_hours=26&limit=20
  * with "Authorization: Bearer <HAZARD_WORKER_TOKEN>".
  */

@@ -33,7 +33,7 @@ export default async function Today({ params, searchParams }: { params: Promise<
     { n: running, label: 'checklists in progress', href: `${base}/checklists` },
     ...(ai && (ai.waiting > 0 || ai.checkedLastDay > 0) ? [{
       n: ai.waiting, label: 'AI suggestions waiting', href: `${base}/ai`, hot: ai.high > 0,
-      sub: [ai.high ? `${ai.high} high risk` : '', ai.overnight ? `${ai.overnight} from the overnight check` : ''].filter(Boolean).join(' · ') || undefined,
+      sub: [ai.high ? `${ai.high} high risk` : '', ai.deep ? `${ai.deep} from the Spark check (every 5 min)` : ''].filter(Boolean).join(' · ') || undefined,
     }] : []),
   ];
   const first = (me.user.name ?? '').split(' ')[0];
