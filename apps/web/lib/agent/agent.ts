@@ -125,7 +125,12 @@ export async function runAgentTurn(userCtx: Ctx, input: AgentTurnInput): Promise
   }
   if (!reply) reply = 'Done.';
   if (repairAskedBefore && state.pendingRepair === repairAskedBefore) delete state.pendingRepair;
-  if (hazardsAskedBefore && state.pendingHazards === hazardsAskedBefore) delete state.pendingHazards;
+  if (hazardsAskedBefore && state.pendingHazards === hazardsAskedBefore) {
+    // A yes waiting for the room lives a few replies (the room question and its answer); an unanswered read-out, one.
+    const p = state.pendingHazards;
+    if (p.accepted !== undefined && (p.turnsLeft ?? 0) > 1) state.pendingHazards = { ...p, turnsLeft: (p.turnsLeft ?? 0) - 1 };
+    else delete state.pendingHazards;
+  }
   if (doubtAskedBefore && state.pendingStepDoubt === doubtAskedBefore) delete state.pendingStepDoubt;
 
   await saveSession(ctx, { id: session.id, state, messages: degraded ? messages : [...messages, ...newMessages] });

@@ -21,7 +21,14 @@ export interface AgentState {
   /** A repair the worker said is done, read back and waiting for their yes. */
   pendingRepair?: { recordId: string; evidenceId: string; door: string | null };
   /** Hazards Safi read out after "check this area", waiting for the worker's yes or no (next reply only). */
-  pendingHazards?: { evidenceId: string; items: { suggestionId: string; hazardType: string; risk: string; reason: string }[] };
+  pendingHazards?: {
+    evidenceId: string;
+    items: { suggestionId: string; hazardType: string; risk: string; reason: string }[];
+    /** The worker already said yes (0 = all, or which one) but the room was not confirmed yet: saved as soon as it is. */
+    accepted?: number;
+    /** Replies left to confirm the room before the yes is dropped. */
+    turnsLeft?: number;
+  };
   /** A checklist "pass" Safi questioned because the AI saw a possible hazard in its photo (next reply only). */
   pendingStepDoubt?: { runId: string; evidenceId: string; note?: string };
 }

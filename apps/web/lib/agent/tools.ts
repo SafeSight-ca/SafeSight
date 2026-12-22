@@ -122,6 +122,11 @@ export function agentTools(t: AgentToolsContext) {
           const a = await withActor(ctx.db, actorOf(ctx), (tx) => one<{ location_id: string }>(tx, 'select location_id from assets where id = $1', [state.asset!.id]));
           if (a?.location_id !== p.id) delete state.asset;
         }
+        // The worker already said yes to reporting hazards: save them now that the room is known.
+        if (state.pendingHazards?.accepted !== undefined) {
+          const filed = await fileHazards(t, state.pendingHazards.accepted || undefined);
+          return { ok: true, active: { name: p.name, path: p.path }, hazardsReported: filed, say: `Room confirmed. ${filed.drafts === 1 ? 'The hazard is' : `The ${filed.drafts} hazards are`} saved as drafts.` };
+        }
         return { ok: true, active: { name: p.name, path: p.path } };
       }),
     }),
@@ -460,22 +465,15 @@ export function agentTools(t: AgentToolsContext) {
       inputSchema: z.object({ n: z.number().int().min(1).max(3).optional().describe('Which one (1, 2 or 3), if the worker chose') }),
       execute: guarded(t, 'report_hazard', async ({ n }: { n?: number }) => {
         const p = state.pendingHazards;
-        if (!p || scratchOf(t).hazardsAsked) return fail('INVALID', 'read the hazards out with check_area and wait for the worker\'s yes first');
-        if (!state.location) return fail('MISSING_FIELDS', 'no confirmed room', 'Which room is this?');
-        const chosen = n ? p.items.slice(n - 1, n) : p.items;
-        if (!chosen.length) return fail('INVALID', `there is no hazard number ${n}`);
-        delete state.pendingHazards;
-        const made: string[] = [];
-        let missing: string[] = [];
-        for (const h of chosen) {
-          const out = await acceptSuggestionByCrew(ctx, { suggestionId: h.suggestionId, locationId: state.location.id, assetId: state.asset?.id, locationSource: state.location.source });
-          made.push(out.recordId);
-          missing = out.missingFields;
+        if (!p || (scratchOf(t).hazardsAsked && p.accepted === undefined)) return fail('INVALID', 'read the hazards out with check_area and wait for the worker\'s yes first');
+        const which = n ?? (p.accepted || undefined);
+        if (which && !p.items[which - 1]) return fail('INVALID', `there is no hazard number ${which}`);
+        if (!state.location) {
+          // Keep the yes: the hazards are saved as soon as the room is confirmed (confirm_location or a QR scan).
+          state.pendingHazards = { ...p, accepted: which ?? 0, turnsLeft: 4 };
+          return fail('MISSING_FIELDS', 'no confirmed room yet. The worker\'s yes is kept: the hazards are saved as soon as the room is confirmed', 'Which room is this?');
         }
-        state.recordId = made.at(-1);
-        // Those not chosen: the worker did not want them reported.
-        for (const h of p.items.filter((x) => !chosen.includes(x))) await crewSaysNo(ctx, { suggestionId: h.suggestionId, reason: 'not chosen' });
-        return { ok: true, drafts: made.length, missing, next: made.length > 1 ? 'Each draft goes to review with submit_for_review.' : undefined };
+        return fileHazards(t, which);
       }),
     }),
 
@@ -585,4 +583,24 @@ async function secondOpinion(t: AgentToolsContext, evidenceIds: string[], fields
     if (higher) return `It looks like it may be ${higher.risk_level} risk: ${higher.reason}. Change it to ${higher.risk_level}? (Ask once. Change it with update_record only if the worker says yes.)`;
   }
   return undefined;
+}
+
+/** Saves the hazards the worker said yes to (all, or number `which`) as safety observation drafts. */
+async function fileHazards(t: AgentToolsContext, which?: number) {
+  const { ctx, state } = t;
+  const p = state.pendingHazards!;
+  const loc = state.location!;
+  const chosen = which ? p.items.slice(which - 1, which) : p.items;
+  delete state.pendingHazards;
+  const made: string[] = [];
+  let missing: string[] = [];
+  for (const h of chosen) {
+    const out = await acceptSuggestionByCrew(ctx, { suggestionId: h.suggestionId, locationId: loc.id, assetId: state.asset?.id, locationSource: loc.source });
+    made.push(out.recordId);
+    missing = out.missingFields;
+  }
+  state.recordId = made.at(-1);
+  // Those not chosen: the worker did not want them reported.
+  for (const h of p.items.filter((x) => !chosen.includes(x))) await crewSaysNo(ctx, { suggestionId: h.suggestionId, reason: 'not chosen' });
+  return { ok: true as const, drafts: made.length, missing, next: made.length > 1 ? 'Each draft goes to review with submit_for_review.' : 'Send it for review with submit_for_review.' };
 }

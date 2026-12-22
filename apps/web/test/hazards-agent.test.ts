@@ -134,3 +134,34 @@ test('checklist: a pass with a photo the AI doubts is asked once before it is sa
   const last = (await db.query<{ result: string; evidence_id: string }>('select result, evidence_id from checklist_answers order by answered_at')).at(-1)!;
   assert.deepEqual([last.result, last.evidence_id], ['fail', ph2]);
 });
+
+test('yes before the room is known (as in the first real try): the yes is kept and the hazards are saved once the room is confirmed', async () => {
+  const db = await createTestDb();
+  const A = IDS.workerA;
+  const ph = await photo(db);
+  // No room yet. "check this area" -> three hazards read out.
+  await withModels([edge, cords, { ...edge, hazardType: 'struck_by', riskLevel: 'medium' }], () =>
+    turn(db, A, 'check this area', [{ call: [['check_area', {}]] }, { say: 'Should I report them? You can say which.' }], { attachments: [{ evidenceId: ph, kind: 'photo' }] }));
+  // "yes" -> no room: the tool asks for it and keeps the yes.
+  let r = await turn(db, A, 'yes', [{ call: [['report_hazard', {}]] }, { say: 'Which room are you in?' }]);
+  assert.equal(r.toolCalls[0].code, 'MISSING_FIELDS');
+  assert.equal(r.state.pendingHazards?.accepted, 0);
+  // "room 214 level 2" -> found, asked to confirm.
+  r = await turn(db, A, 'room 214 level 2', [{ call: [['find_location', { query: 'Level 2 Room 214' }]] }, { say: 'Room 214 on Level 2, right?' }]);
+  assert.ok(r.state.pendingHazards, 'still kept while the room is confirmed');
+  assert.match(r.seen[0].system, /The worker said yes to reporting the hazards/);
+  // "yes" -> the room is confirmed and the three hazards are saved right away.
+  r = await turn(db, A, 'yes', [{ call: [['confirm_location', {}]] }, { say: 'Room confirmed. The 3 hazards are saved as drafts.' }]);
+  const out = toolOut(r.seen, 1) as { hazardsReported: { drafts: number } };
+  assert.equal(out.hazardsReported.drafts, 3);
+  assert.equal(r.state.pendingHazards, undefined);
+  const made = await records(db);
+  assert.deepEqual(made.filter((m) => m.origin === 'ai_suggested_crew_accepted').map((m) => m.fields.hazard_type).sort(), ['fall', 'slip_trip', 'struck_by']);
+
+  // A yes that never gets a room is dropped after a few replies.
+  const ph2 = await photo(db);
+  await withModels([edge], () => turn(db, IDS.workerB, 'check this area', [{ call: [['check_area', {}]] }, { say: 'Report it?' }], { attachments: [{ evidenceId: ph2, kind: 'photo' }] }));
+  r = await turn(db, IDS.workerB, 'yes', [{ call: [['report_hazard', {}]] }, { say: 'Which room?' }]);
+  for (let i = 0; i < 4; i++) r = await turn(db, IDS.workerB, 'hmm', [{ say: 'Which room?' }]);
+  assert.equal(r.state.pendingHazards, undefined);
+});

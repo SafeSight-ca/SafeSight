@@ -98,7 +98,12 @@ export function situation(s: Situation): string {
   if (st.pendingLocation) lines.push(`Waiting for the worker to confirm the room: ${st.pendingLocation.name} (${st.pendingLocation.path}), id ${st.pendingLocation.id}.`);
   lines.push(st.asset ? `Active item: ${st.asset.tag} (${st.asset.type}).` : 'Active item: none.');
   if (st.recordId) lines.push(`Record being worked on: id ${st.recordId}.`);
-  if (st.pendingHazards) lines.push(`Waiting for the worker's yes or no about the hazards you read out: ${st.pendingHazards.items.map((h, i) => `${i + 1}. ${h.hazardType.replace('_', ' ')} (${h.risk} risk)`).join('; ')}. Yes -> report_hazard; no -> dismiss_hazard.`);
+  if (st.pendingHazards) {
+    const list = st.pendingHazards.items.map((h, i) => `${i + 1}. ${h.hazardType.replace('_', ' ')} (${h.risk} risk)`).join('; ');
+    lines.push(st.pendingHazards.accepted !== undefined
+      ? `The worker said yes to reporting ${st.pendingHazards.accepted ? `hazard ${st.pendingHazards.accepted}` : 'the hazards'} (${list}). They are saved as soon as the room is confirmed: find and confirm the room; if it is already confirmed, call report_hazard.`
+      : `Waiting for the worker's yes or no about the hazards you read out: ${list}. Yes -> report_hazard; no -> dismiss_hazard.`);
+  }
   if (st.pendingStepDoubt) lines.push(`Waiting for the worker: you asked if the checklist step is still a pass. Still a pass -> answer_checklist_step with result pass and confirmed: true. Fail -> result fail.`);
   if (st.pendingRepair) lines.push(`Waiting for the worker's yes or no: mark the repair on ${st.pendingRepair.door ?? 'the item'} as done. If they say yes, call submit_repair with confirmed: true.`);
   if (s.checklist) {
