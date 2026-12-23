@@ -129,3 +129,10 @@ test('the embedding model failing never breaks search: word search answers alone
     assert.match(r.passages[0].content, /D214A/);
   } finally { setEmbedderForTests(null); }
 });
+
+test('a door named in the question comes first, even when other passages share more words', async () => {
+  const db = await createTestDb();
+  await upload(db, 'Door Specification', 'Door D216A, Room 216. FRR 20 min.\nFire door inspection\nFire doors: fire inspection every 6 months, fire labels readable.');
+  const r = await ask(db, 'How long must D216A resist a fire?');
+  assert.match(r.passages[0].content, /D216A/);
+});

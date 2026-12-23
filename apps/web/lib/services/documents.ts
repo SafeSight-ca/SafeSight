@@ -61,6 +61,8 @@ export async function searchDocuments(
        select c.id as "chunkId", c.content, d.id as "documentId", d.title, d.revision,
               m.score
                 + case when $4::uuid is not null and c.asset_id = $4 then 0.1 else 0 end
+                -- the question names this passage's door or item ("How long must D216A resist a fire?")
+                + case when c.asset_id is not null and exists (select 1 from assets a where a.id = c.asset_id and position(' ' || lower(a.tag) || ' ' in ' ' || lower(regexp_replace($2, '[^A-Za-z0-9-]+', ' ', 'g')) || ' ') > 0) then 0.08 else 0 end
                 + case when $3::uuid is not null and c.location_id = $3 then 0.05 else 0 end as rank
          from merged m
          join document_chunks c on c.id = m.id
