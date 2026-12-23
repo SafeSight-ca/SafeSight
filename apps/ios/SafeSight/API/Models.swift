@@ -139,7 +139,24 @@ struct AgentRequest: Encodable {
   /// A room's QR code: tells Safi the room (counts as confirmed). Sent once when the worker picks a room.
   var qrCode: String?
   var newSession: Bool?
+  /// Typed words instead of a voice note ("Let's go through my offline items.").
+  var text: String?
 }
+
+/// Offline and sync: a capture from the outbox, after its photo and voice note are uploaded.
+struct OfflineCaptureRequest: Encodable {
+  let clientId: String
+  var photoEvidenceId: String?
+  var voiceEvidenceId: String?
+  let capturedAt: String
+  var locationId: String?
+  var assetId: String?
+  var locationSource: String?
+  var source: String?
+}
+
+/// How many of my offline captures still wait to be filed (with Safi or by a supervisor).
+struct OfflineWaiting: Decodable { let waiting: Int }
 
 struct AgentResponse: Decodable {
   let transcript: String?

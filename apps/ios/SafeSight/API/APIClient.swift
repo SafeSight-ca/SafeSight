@@ -35,6 +35,15 @@ final class APIClient {
     try await send("POST", "/api/projects/\(projectId)/agent", body: body)
   }
 
+  /// Offline and sync: registers a capture whose photo and voice note are uploaded. Returns how many wait.
+  func registerOffline(projectId: String, _ body: OfflineCaptureRequest) async throws -> OfflineWaiting {
+    try await send("POST", "/api/projects/\(projectId)/offline-captures", body: body)
+  }
+
+  func offlineWaiting(projectId: String) async throws -> OfflineWaiting {
+    try await send("GET", "/api/projects/\(projectId)/offline-captures")
+  }
+
   /// Watch mode (the safety watch) for this person.
   func watchMode(projectId: String) async throws -> WatchMode {
     try await send("GET", "/api/projects/\(projectId)/watch-mode")

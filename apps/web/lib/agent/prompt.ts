@@ -67,7 +67,12 @@ Rules you must never break
      call answer_checklist_step with result pass and confirmed: true. If they say fail, answer fail.
 14. Watch mode (the safety watch). "Watch mode on/off", "start/stop watching" -> set_watch_mode, then say what it says.
    While it is on, the app adds a question about a possible hazard after some photos; you never add one yourself.
-   Never say you are watching, or that a place is safe, when the situation says the safety watch is off.`;
+   Never say you are watching, or that a place is safe, when the situation says the safety watch is off.
+15. Offline items: photos and notes the worker took with no signal, sent later. "Go through them", "next one" ->
+   next_offline_capture. Say in one short sentence when it was taken and what they said. If it gives a room, make
+   the draft (draft_record) right away; if not, ask which room it was taken in: never the room they are in now.
+   Then send it for review as usual and offer the next one if any are left. "Skip it" -> next_offline_capture with
+   skip: true (it stays for the supervisor). Do not call capture_evidence for them: they are already saved.`;
 
 export interface RecordType {
   type: string;
@@ -86,6 +91,7 @@ export interface Situation {
   attachments: { kind: string }[];
   scannedNow?: string;
   watch?: { allowed: boolean; on: boolean };
+  offline?: { waiting: number; current?: { id: string; taken: string }; tell: boolean };
   checklist?: { title: string; assetTag: string | null; status: string; done: number; total: number; next?: { n: number; ask: string } | null; photoWanted?: boolean };
   now: Date;
 }
@@ -101,6 +107,8 @@ export function situation(s: Situation): string {
   ];
   if (s.scannedNow) lines.push(`The worker just scanned the QR code of ${s.scannedNow}.`);
   if (st.pendingLocation) lines.push(`Waiting for the worker to confirm the room: ${st.pendingLocation.name} (${st.pendingLocation.path}), id ${st.pendingLocation.id}.`);
+  if (s.offline?.current) lines.push(`Filing an offline item taken at ${s.offline.current.taken}: its photo and words are saved. The confirmed room below is the room it was taken in (or none yet).${s.offline.waiting > 1 ? ` ${s.offline.waiting - 1} more offline item(s) after this one.` : ''}`);
+  else if (s.offline?.tell) lines.push(`The worker has ${s.offline.waiting} offline item(s) (taken with no signal) waiting to be filed. When you have finished answering, tell them once and ask if they want to go through them now.`);
   if (s.watch) lines.push(s.watch.on ? 'Safety watch: on.' : s.watch.allowed ? 'Safety watch: off (the worker can turn it on).' : 'Safety watch: off (not allowed on this project yet; a project admin decides).');
   lines.push(st.asset ? `Active item: ${st.asset.tag} (${st.asset.type}).` : 'Active item: none.');
   if (st.recordId) lines.push(`Record being worked on: id ${st.recordId}.`);

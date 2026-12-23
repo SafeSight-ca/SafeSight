@@ -12,6 +12,7 @@ import { agentTools, type ToolCallLog } from './tools';
 import { quickHazards } from '../services/hazards';
 import { watchPick, watchStatus, type WatchStatus } from '../services/watch-mode';
 import { HAZARD_TYPES } from '../hazards/findings';
+import { waitingCaptures } from '../services/offline';
 
 /** Haiku: fast enough for voice (about 2 s a turn) and 20x cheaper than Sonnet. Switch with AGENT_MODEL (an AI Gateway id). */
 export const DEFAULT_AGENT_MODEL = 'anthropic/claude-haiku-5.5';
@@ -65,7 +66,8 @@ export async function runAgentTurn(userCtx: Ctx, input: AgentTurnInput): Promise
       fields: Object.fromEntries(Object.entries(d.fields ?? {}).map(([k, f]) => [k, { label: f.label, type: f.type, options: f.options }])),
     }));
     const watch = await watchStatus(tx, input.projectId, ctx.userId);
-    return { role, userName: p?.user_name ?? 'the worker', projectName: p?.project_name ?? '', recordTypes, watch };
+    const offline = await waitingCaptures(tx, input.projectId, ctx.userId);
+    return { role, userName: p?.user_name ?? 'the worker', projectName: p?.project_name ?? '', recordTypes, watch, offline };
   });
 
   const session = await loadSession(ctx, input.projectId, { fresh: input.newSession });
@@ -91,6 +93,12 @@ export async function runAgentTurn(userCtx: Ctx, input: AgentTurnInput): Promise
     }
   }
 
+  // Offline captures: the one being filed is done once it is on a record (or dismissed).
+  if (state.offlineCapture && !who.offline.some((c) => c.id === state.offlineCapture!.id)) delete state.offlineCapture;
+  const offlineWaiting = who.offline.filter((c) => !(state.offlineSkipped ?? []).includes(c.id)).length;
+  const offline = { waiting: offlineWaiting, current: state.offlineCapture, tell: !state.offlineCapture && offlineWaiting > (state.offlineTold ?? 0) };
+  state.offlineTold = offlineWaiting;
+
   // The checklist in progress, so the model asks the right next step.
   let checklist: Situation['checklist'];
   if (state.checklistRunId) {
@@ -108,7 +116,7 @@ export async function runAgentTurn(userCtx: Ctx, input: AgentTurnInput): Promise
   const log: ToolCallLog[] = [];
   const agent = new ToolLoopAgent({
     model: agentModel(),
-    instructions: situation({ recordTypes: who.recordTypes, userName: who.userName, role: who.role, projectName: who.projectName, state, attachments, scannedNow, checklist, watch: who.watch, now: new Date() }),
+    instructions: situation({ recordTypes: who.recordTypes, userName: who.userName, role: who.role, projectName: who.projectName, state, attachments, scannedNow, checklist, watch: who.watch, offline, now: new Date() }),
     tools: agentTools({ ctx, projectId: input.projectId, state, attachments, text, log, recordTypes: who.recordTypes.map((r) => r.type) }),
     stopWhen: isStepCount(8),
   });

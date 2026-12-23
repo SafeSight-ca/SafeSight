@@ -95,11 +95,13 @@ export async function createDraft(ctx: Ctx, input: CreateDraftInput) {
     const [row] = await tx.query<{ id: string }>(
       `insert into records (client_id, project_id, type, workflow_definition_id, location_id, asset_id, work_status,
                             origin, location_source, title, description, fields, created_by, captured_at)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::text::jsonb, $13, coalesce($14::timestamptz, now()))
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::text::jsonb, $13,
+               -- when it was seen: given, else when its first photo or note was taken (offline: before it arrived)
+               coalesce($14::timestamptz, (select min(captured_at) from evidence where id = any(string_to_array($15, ',')::uuid[])), now()))
        returning id`,
       [input.clientId, input.projectId, input.type, wf.id, input.locationId, input.assetId ?? null, initialStatus(wf.definition),
        input.origin, input.locationSource, input.title ?? null, input.description ?? null, JSON.stringify(fields),
-       ctx.userId, input.capturedAt ?? null],
+       ctx.userId, input.capturedAt ?? null, (input.evidenceIds ?? []).join(',') || null],
     );
 
     for (const evidenceId of input.evidenceIds ?? []) {

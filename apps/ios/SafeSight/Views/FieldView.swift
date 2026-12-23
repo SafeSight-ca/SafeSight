@@ -1,3 +1,4 @@
+import PhotosUI
 import SwiftUI
 
 /// The phone screen. The glasses are the main interface: everything here is also
@@ -7,6 +8,8 @@ struct FieldView: View {
   let glasses: GlassesController
   let onSignOut: () -> Void
   @Environment(\.scenePhase) private var scenePhase
+  /// Glasses photos and videos picked from the Photos app ("Import from glasses").
+  @State private var picked: [PhotosPickerItem] = []
 
   var body: some View {
     NavigationStack {
@@ -15,11 +18,12 @@ struct FieldView: View {
         glassesSection
         placeSection
         actionSection
+        if field.useSafi { offlineSection }
         if !field.turns.isEmpty { historySection }
       }
       .refreshable { await field.refreshAlerts() }
       .onChange(of: scenePhase) { _, phase in
-        if phase == .active { Task { await field.refreshAlerts() } }
+        if phase == .active { Task { await field.refreshAlerts(); await field.syncOutbox(); await field.refreshOfflineCount() } }
       }
       .navigationTitle(field.room?.name ?? "SafeSight")
       .navigationBarTitleDisplayMode(.inline)
@@ -147,6 +151,51 @@ struct FieldView: View {
       } else {
         Text("Capture: takes a photo, then tell Safi what is wrong. Ask: \"What is still open here?\" or \"What do I need to do here?\"")
       }
+    }
+  }
+
+  /// Offline and sync: what is kept on the phone, what still waits to be filed, and the glasses import.
+  private var offlineSection: some View {
+    Section {
+      if !field.isOnline {
+        Label("No signal. Captures are kept on the phone and sent later.", systemImage: "wifi.slash")
+          .font(.subheadline.weight(.semibold))
+      }
+      if field.outboxCount > 0 {
+        HStack {
+          Label("Waiting to send: \(field.outboxCount)", systemImage: "tray.and.arrow.up")
+          Spacer()
+          if field.syncing { ProgressView() } else {
+            Button("Send now") { Task { await field.syncOutbox() } }.disabled(!field.isOnline)
+          }
+        }
+        if let problem = field.outboxProblem {
+          Text("Not sent yet: \(problem)").font(.caption).foregroundStyle(.secondary)
+        }
+      }
+      if field.offlineWaiting > 0 && field.isOnline {
+        Button {
+          Task { await field.goThroughOffline() }
+        } label: {
+          Label("Go through offline items (\(field.offlineWaiting))", systemImage: "list.bullet.rectangle")
+        }
+        .disabled(field.isBusy)
+      }
+      PhotosPicker(selection: $picked, maxSelectionCount: 20, matching: .any(of: [.videos, .images])) {
+        Label("Import from glasses", systemImage: "square.and.arrow.down")
+      }
+      .disabled(field.isBusy || field.project == nil)
+      .onChange(of: picked) { _, items in
+        guard !items.isEmpty else { return }
+        Task {
+          await field.importFromGlasses(items)
+          picked = []
+        }
+      }
+    } header: {
+      Text("Offline")
+    } footer: {
+      Text("No signal? Keep working: photos and notes are kept on the phone and sent when you are back online. Then say \"go through my offline items\" and Safi asks where each one was. Glasses photos and videos taken without the app: import them here (a video becomes a photo and a voice note).")
     }
   }
 

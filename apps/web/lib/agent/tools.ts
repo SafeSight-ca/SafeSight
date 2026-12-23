@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { one, withActor } from '../db';
 import { actorOf, type Ctx } from '../context';
 import { AppError } from '../errors';
-import { findAssets, findLocations } from '../services/places';
+import { findAssets, findLocations, locationPaths } from '../services/places';
 import { createEvidence, linkEvidence } from '../services/evidence';
 import { searchDocuments } from '../services/documents';
 import { createDraft, findOpenItems, getRecord, relinkRecord, submitForReview, transitionRecord, updateRecord } from '../services/records';
@@ -15,6 +15,7 @@ import { acceptSuggestionByCrew, checkPhoto, crewSaysNo, quickHazards, riskAbove
 import { HAZARD_TYPES } from '../hazards/findings';
 import { hazardModels } from '../hazards/models';
 import { setMyWatchMode } from '../services/watch-mode';
+import { localTime, waitingCaptures } from '../services/offline';
 
 const hazardLabel = (t: string) => ((HAZARD_TYPES as Record<string, string>)[t] ?? t).toLowerCase();
 
@@ -509,6 +510,51 @@ export function agentTools(t: AgentToolsContext) {
           say: w.on
             ? "Safety watch is on. After your photos, I'll tell you if I see a possible hazard. I can miss things, so keep doing your own checks."
             : 'Safety watch is off.',
+        };
+      }),
+    }),
+
+    next_offline_capture: tool({
+      description: 'The worker wants to go through the photos and notes they took with no signal ("go through my offline items", "next one"). Opens the next one: its photo and words become this turn\'s capture. skip: true leaves the current one for the supervisor and opens the next.',
+      inputSchema: z.object({ skip: z.boolean().optional() }),
+      execute: guarded(t, 'next_offline_capture', async ({ skip }: { skip?: boolean }) => {
+        if (skip && state.offlineCapture) state.offlineSkipped = [...(state.offlineSkipped ?? []), state.offlineCapture.id];
+        const waiting = (await waitingCaptures(ctx.db, projectId, ctx.userId)).filter((c) => !(state.offlineSkipped ?? []).includes(c.id));
+        const c = waiting[0];
+        if (!c) {
+          delete state.offlineCapture;
+          return { ok: true, left: 0, say: skip ? 'OK, I left it for your supervisor. There are no more offline items.' : 'There are no offline items waiting.' };
+        }
+        // A new subject: what was open before is not mixed in.
+        delete state.recordId; delete state.pendingLocation; delete state.pendingHazards; delete state.watchQueued; delete state.lastPhoto;
+        state.evidenceIds = [];
+        // The room is the one chosen on the phone at the time, never the room the worker is in now.
+        if (c.location_id) {
+          const path = (await locationPaths(ctx.db, [c.location_id])).get(c.location_id);
+          state.location = { id: c.location_id, name: c.location_name ?? 'that room', path: path ?? c.location_name ?? '', source: c.location_source ?? 'voice_confirmed' };
+          if (c.asset_id) state.asset = { id: c.asset_id, tag: c.asset_tag ?? '', type: c.asset_type ?? '' }; else delete state.asset;
+        } else {
+          delete state.location; delete state.asset;
+        }
+        // Its photo and voice note are this turn's capture (they were saved when they arrived).
+        t.attachments.splice(0, t.attachments.length,
+          ...(c.photo_evidence_id ? [{ evidenceId: c.photo_evidence_id, kind: 'photo' as const }] : []),
+          ...(c.voice_evidence_id ? [{ evidenceId: c.voice_evidence_id, kind: 'voice_note' as const }] : []));
+        t.text = '';
+        const sc = scratchOf(t);
+        delete sc.captured;
+        const saved = await captureTurn(t);
+        if (!saved.ok) return saved;
+        const taken = await localTime(ctx.db, projectId, c.captured_at);
+        state.offlineCapture = { id: c.id, taken };
+        return {
+          ok: true, taken, photo: !!c.photo_evidence_id,
+          said: c.transcript?.trim() || (c.voice_evidence_id ? '(the voice note could not be turned into text)' : '(no words, photo only)'),
+          room: c.location_id ? `${c.location_name}${c.asset_tag ? `, ${c.asset_tag}` : ''}` : null,
+          left: waiting.length - 1,
+          next: c.location_id
+            ? 'Tell the worker in one short sentence when it was taken and what they said, then make the draft with draft_record (the photo and words are already saved; do not call capture_evidence).'
+            : 'Tell the worker in one short sentence when it was taken and what they said, then ask which room it was taken in. Never use the room they are in now. When they answer, find_location and confirm_location, then draft_record.',
         };
       }),
     }),

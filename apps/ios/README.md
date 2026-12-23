@@ -18,6 +18,12 @@ reports, hazard checks, checklists, "repair done", "what is open here".
 **Safety watch** switch. Then, after your photos, Safi may add one question: "I see a possible open
 edge. Should I report it?" Answer yes, no, or later. The screen always shows **Safety watch: On/Off**.
 
+**No signal:** keep working. Photos and voice notes are kept on the phone (Offline section:
+"Waiting to send") and sent when the signal is back. Then say "go through my offline items"
+(or press the button): Safi tells you when each was taken and what you said, and asks which
+room it was. **Import from glasses** brings in photos and videos the glasses took on their own
+(from the Photos app); a video becomes a photo and a voice note.
+
 **Fallback:** the switch **Talk to Safi (full assistant)** in the Glasses section turns
 on the old fixed commands (capture and ask only, room picked on the phone). Use it if
 Safi is not reachable on site.

@@ -1,6 +1,9 @@
 import Foundation
 import MWDATInputs
+import Network
 import Observation
+import PhotosUI
+import SwiftUI
 import UIKit
 
 /// The field workflow.
@@ -20,6 +23,11 @@ import UIKit
 ///
 /// Capture first: the photo and audio are uploaded before speech-to-text runs, so a
 /// failed transcription never loses evidence.
+///
+/// Offline (phase 7): with no signal, a capture is kept in the outbox on the phone and
+/// sent when the signal is back. Then Safi goes through those items with the worker
+/// ("go through my offline items"). Glasses photos and videos taken without the app can
+/// be imported from the Photos app the same way.
 @MainActor
 @Observable
 final class FieldModel {
@@ -77,6 +85,18 @@ final class FieldModel {
   private(set) var voiceName: String = "—"
   var errorMessage: String?
 
+  // Offline and sync
+  let outbox = Outbox()
+  /// Captures kept on the phone, not sent yet.
+  private(set) var outboxCount = 0
+  /// My captures on the server still waiting to be filed (Safi goes through them with me).
+  private(set) var offlineWaiting = 0
+  private(set) var isOnline = true
+  private(set) var syncing = false
+  /// Why the last sending failed, for the phone screen.
+  private(set) var outboxProblem: String?
+  private let pathMonitor = NWPathMonitor()
+
   // Alerts: new jobs, repairs to check, urgent hazards (from the server).
   private(set) var alerts: [AlertItem] = []
   var newAlerts: [AlertItem] { alerts.filter(\.isNew) }
@@ -104,6 +124,17 @@ final class FieldModel {
       default: break
       }
     }
+    outboxCount = outbox.items.count
+    // Signal back: send what was kept on the phone.
+    pathMonitor.pathUpdateHandler = { [weak self] path in
+      Task { @MainActor in
+        guard let self else { return }
+        let online = path.status == .satisfied
+        self.isOnline = online
+        if online && self.outboxCount > 0 { await self.syncOutbox() }
+      }
+    }
+    pathMonitor.start(queue: DispatchQueue(label: "safesight.network"))
   }
 
   // MARK: Setup
@@ -123,7 +154,9 @@ final class FieldModel {
   }
 
   static let fixedPhrases = ["Photo. Go ahead.", "No glasses photo. Go ahead.", "Go ahead.",
-                             "I didn't hear anything.", "Sorry, that was not sent. Please try again."]
+                             "I didn't hear anything.", "Sorry, that was not sent. Please try again.", Self.savedOffline]
+  /// Said when there is no signal. Fetched ahead of time, so it plays in Safi's voice offline too.
+  static let savedOffline = "No signal. I saved it on the phone, and I'll send it when you're back online."
 
   // MARK: Alerts
 
@@ -157,6 +190,8 @@ final class FieldModel {
       errorMessage = error.localizedDescription
     }
     await loadWatch()
+    await refreshOfflineCount()
+    await syncOutbox()
   }
 
   /// Reads this person's Watch mode (quietly: an older server simply has none).
@@ -315,17 +350,25 @@ final class FieldModel {
     var photoData = await photoTask?.value
     var answers = 0
     while let v = voice {
+      let at = Date()
+      // The parts' ids are made first: if the signal drops halfway, the outbox finishes the same upload.
+      let photoClientId = Self.newId(), voiceClientId = Self.newId()
+      var photoId: String?, voiceId: String?
+      if !isOnline {
+        await keepOffline(project: project, photo: photoData, voice: v, at: at, photoClientId: photoClientId, voiceClientId: voiceClientId)
+        break
+      }
       phase = .sending
       display = "Safi is thinking…"
-      let at = Date()
       do {
-        let photoId: String? = try await photoData.asyncMap { data in
-          try await api.saveEvidence(projectId: project.id, clientId: Self.newId(), kind: "photo", data: data,
+        photoId = try await photoData.asyncMap { data in
+          try await api.saveEvidence(projectId: project.id, clientId: photoClientId, kind: "photo", data: data,
                                      contentType: Self.imageType(data), locationId: roomId, assetId: assetId, capturedAt: at)
         }
-        let voiceId = try await saveVoice(v, project: project, roomId: roomId, at: at)
+        voiceId = try await saveVoice(v, project: project, roomId: roomId, at: at, clientId: voiceClientId)
         let code = roomToTell
         let response = try await api.agent(projectId: project.id, AgentRequest(voiceEvidenceId: voiceId, photoEvidenceId: photoId, qrCode: code))
+        try? FileManager.default.removeItem(at: v.url)
         if code != nil && roomToTell == code { roomToTell = nil }
         if let w = response.watch { watchOn = w; if w { watchAllowed = true } }
         record(kind: answers == 0 ? (photoData != nil ? "Photo" : "Talk") : "Answer", heard: response.transcript ?? "",
@@ -337,12 +380,172 @@ final class FieldModel {
         photoData = nil
         voice = await listen(prompt: nil)
       } catch {
-        await fail(error, whileDoing: "talking to Safi")
+        if Self.isNoSignal(error) {
+          // Lost on the way: keep it (parts already sent are not sent twice).
+          await keepOffline(project: project, photo: photoData, voice: v, at: at, photoClientId: photoClientId,
+                            voiceClientId: voiceClientId, photoEvidenceId: photoId, voiceEvidenceId: voiceId)
+        } else {
+          try? FileManager.default.removeItem(at: v.url)
+          await fail(error, whileDoing: "talking to Safi")
+        }
         break
       }
     }
     phase = .idle
     await refreshAlerts()
+  }
+
+  // MARK: Offline and sync
+
+  /// No signal: the photo and voice note go to the outbox, with the time and the room picked on the phone.
+  private func keepOffline(project: ProjectRef, photo: Data?, voice: VoiceRecorder.Result, at: Date,
+                           photoClientId: String, voiceClientId: String, photoEvidenceId: String? = nil, voiceEvidenceId: String? = nil) async {
+    do {
+      var item = try outbox.add(projectId: project.id, capturedAt: at, photo: photo, photoType: photo.map { Self.imageType($0) },
+                                voiceAt: voice.url, voiceType: "audio/wav", roomId: roomId, assetId: assetId,
+                                roomSource: "voice_confirmed", source: "app", photoClientId: photoClientId, voiceClientId: voiceClientId)
+      if photoEvidenceId != nil || voiceEvidenceId != nil {
+        item.photoEvidenceId = photoEvidenceId
+        item.voiceEvidenceId = voiceEvidenceId
+        outbox.update(item)
+      }
+      outboxCount = outbox.items.count
+      record(kind: "Saved offline", heard: "", reply: SpokenMessage(speak: Self.savedOffline, display: "Saved on the phone"),
+             photo: photo.flatMap { UIImage(data: $0) })
+      display = "Saved on the phone"
+      phase = .speaking
+      await speak(Self.savedOffline)
+      if outbox.totalBytes > 500_000_000 { errorMessage = "Over 500 MB is waiting on the phone. Find a signal soon to send it." }
+    } catch {
+      await fail(error, whileDoing: "saving on the phone")
+    }
+  }
+
+  /// Sends what the outbox holds, oldest first: the photo, the voice note, then the capture.
+  /// Safe to repeat: every part has its own id, and an item is deleted only after the server has it.
+  func syncOutbox() async {
+    guard !syncing, isOnline, !outbox.items.isEmpty else { return }
+    syncing = true
+    defer { syncing = false; outboxCount = outbox.items.count }
+    let iso = ISO8601DateFormatter()
+    iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    for var item in outbox.items {
+      do {
+        if item.photoEvidenceId == nil, let file = item.photoFile {
+          item.photoEvidenceId = try await api.saveEvidence(projectId: item.projectId, clientId: item.photoClientId, kind: "photo",
+                                                            data: try outbox.data(file), contentType: item.photoType ?? "image/jpeg",
+                                                            locationId: item.roomId, assetId: item.assetId, capturedAt: item.capturedAt)
+          outbox.update(item)
+        }
+        if item.voiceEvidenceId == nil, let file = item.voiceFile {
+          item.voiceEvidenceId = try await api.saveEvidence(projectId: item.projectId, clientId: item.voiceClientId, kind: "voice_note",
+                                                            data: try outbox.data(file), contentType: item.voiceType ?? "audio/wav",
+                                                            locationId: item.roomId, assetId: nil, capturedAt: item.capturedAt)
+          outbox.update(item)
+        }
+        let out = try await api.registerOffline(projectId: item.projectId, OfflineCaptureRequest(
+          clientId: item.id, photoEvidenceId: item.photoEvidenceId, voiceEvidenceId: item.voiceEvidenceId,
+          capturedAt: iso.string(from: item.capturedAt), locationId: item.roomId, assetId: item.assetId,
+          locationSource: item.roomSource, source: item.source))
+        outbox.remove(item)
+        outboxCount = outbox.items.count
+        if item.projectId == project?.id { offlineWaiting = out.waiting }
+        outboxProblem = nil
+      } catch {
+        item.lastError = error.localizedDescription
+        outbox.update(item)
+        outboxProblem = error.localizedDescription
+        if Self.isNoSignal(error) { break }  // try again when the signal is back
+      }
+    }
+  }
+
+  /// How many of my captures still wait to be filed (quietly: an older server has none).
+  func refreshOfflineCount() async {
+    guard let project, let w = try? await api.offlineWaiting(projectId: project.id) else { return }
+    offlineWaiting = w.waiting
+  }
+
+  /// "Go through offline items": Safi opens them one by one and asks what she needs (the room).
+  func goThroughOffline() async {
+    guard let project, !isBusy, isOnline else { return }
+    await prepareAudio()
+    phase = .sending
+    display = "Safi is thinking…"
+    do {
+      let response = try await api.agent(projectId: project.id, AgentRequest(text: "Let's go through my offline items."))
+      record(kind: "Offline items", heard: "", reply: response.message, photo: nil)
+      await reply(response.message)
+      if audioReady && Self.isQuestion(response.message.speak) && response.degraded != true {
+        phase = .idle
+        await followUp(project: project)
+      }
+    } catch {
+      await fail(error, whileDoing: "opening the offline items")
+    }
+    phase = .idle
+    await refreshOfflineCount()
+  }
+
+  /// The worker answers Safi's questions (up to 6 replies), as in a normal conversation.
+  private func followUp(project: ProjectRef) async {
+    var answers = 0
+    while answers < 6, let v = await listen(prompt: nil) {
+      answers += 1
+      phase = .sending
+      display = "Safi is thinking…"
+      do {
+        let voiceId = try await saveVoice(v, project: project, roomId: nil, at: Date(), clientId: Self.newId())
+        try? FileManager.default.removeItem(at: v.url)
+        let response = try await api.agent(projectId: project.id, AgentRequest(voiceEvidenceId: voiceId))
+        record(kind: "Answer", heard: response.transcript ?? "", reply: response.message, photo: nil)
+        await reply(response.message)
+        guard Self.isQuestion(response.message.speak), response.degraded != true else { break }
+      } catch {
+        try? FileManager.default.removeItem(at: v.url)
+        await fail(error, whileDoing: "talking to Safi")
+        break
+      }
+    }
+    phase = .idle
+  }
+
+  /// "Import from glasses": photos and videos from the Photos app become outbox items, then are sent.
+  func importFromGlasses(_ picked: [PhotosPickerItem]) async {
+    guard let project, !picked.isEmpty else { return }
+    display = "Importing \(picked.count)…"
+    var done = 0, failed = 0
+    for item in picked {
+      guard let c = await GlassesImport.capture(from: item) else { failed += 1; continue }
+      do {
+        try outbox.add(projectId: project.id, capturedAt: c.takenAt, photo: c.photo, photoType: c.photoType,
+                       voiceAt: c.voiceURL, voiceType: c.voiceType, roomId: nil, assetId: nil, roomSource: nil, source: "import")
+        done += 1
+      } catch { failed += 1 }
+    }
+    outboxCount = outbox.items.count
+    display = failed == 0 ? "Imported \(done)" : "Imported \(done), \(failed) could not be read"
+    await syncOutbox()
+    if isOnline && done > 0 {
+      await refreshOfflineCount()
+      display = "Imported \(done). Say \"go through my offline items\"."
+    }
+  }
+
+  /// An item the server keeps refusing (shown with a Delete button).
+  func discardOutboxItem(_ item: OutboxItem) {
+    outbox.remove(item)
+    outboxCount = outbox.items.count
+  }
+
+  /// No signal, or it dropped on the way.
+  nonisolated static func isNoSignal(_ error: Error) -> Bool {
+    if let e = error as? APIError { return e.code == "NETWORK" }
+    if let u = error as? URLError {
+      return [.notConnectedToInternet, .networkConnectionLost, .timedOut, .cannotConnectToHost, .cannotFindHost,
+              .dataNotAllowed, .internationalRoamingOff, .secureConnectionFailed].contains(u.code)
+    }
+    return false
   }
 
   /// Safi's reply ends with a question: the wearer will answer it.
@@ -382,10 +585,12 @@ final class FieldModel {
     }
   }
 
-  private func saveVoice(_ voice: VoiceRecorder.Result, project: ProjectRef, roomId: String?, at: Date) async throws -> String {
+  /// Uploads a voice note. With no clientId (the fixed commands) the file is deleted right away; Safi
+  /// mode passes one and keeps the file until the turn is through, so a dropped signal can still keep it.
+  private func saveVoice(_ voice: VoiceRecorder.Result, project: ProjectRef, roomId: String?, at: Date, clientId: String? = nil) async throws -> String {
     let data = try Data(contentsOf: voice.url)
-    defer { try? FileManager.default.removeItem(at: voice.url) }
-    return try await api.saveEvidence(projectId: project.id, clientId: Self.newId(), kind: "voice_note", data: data,
+    if clientId == nil { try? FileManager.default.removeItem(at: voice.url) }
+    return try await api.saveEvidence(projectId: project.id, clientId: clientId ?? Self.newId(), kind: "voice_note", data: data,
                                       contentType: "audio/wav", locationId: roomId, assetId: nil, capturedAt: at)
   }
 
@@ -413,10 +618,10 @@ final class FieldModel {
     await speak("Sorry, that was not sent. Please try again.")
   }
 
-  static func newId() -> String { UUID().uuidString.lowercased() }
+  nonisolated static func newId() -> String { UUID().uuidString.lowercased() }
 
   /// The glasses send JPEG or HEIC; the bytes say which.
-  static func imageType(_ data: Data) -> String {
+  nonisolated static func imageType(_ data: Data) -> String {
     if data.starts(with: [0xFF, 0xD8]) { return "image/jpeg" }
     if data.count > 12, String(data: data[4..<12], encoding: .ascii)?.hasPrefix("ftyp") == true { return "image/heic" }
     if data.starts(with: [0x89, 0x50, 0x4E, 0x47]) { return "image/png" }

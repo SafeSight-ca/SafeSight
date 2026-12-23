@@ -22,6 +22,7 @@ export function sectionsFor(role?: string): Section[] {
       { label: role === 'assignee' ? 'My work' : 'Open work', href: '/actions', active: (p: string) => is(p, 'actions') },
       { label: role === 'assignee' ? 'My records' : 'All records', href: '/review?view=all', active: isAll },
       ...(reviewer(role) ? [{ label: 'AI suggestions', href: '/ai', active: (p: string) => is(p, 'ai') }] : []),
+      ...(reviewer(role) ? [{ label: 'Offline', href: '/offline', active: (p: string) => is(p, 'offline') }] : []),
     ],
   };
   if (role === 'assignee') return [work];

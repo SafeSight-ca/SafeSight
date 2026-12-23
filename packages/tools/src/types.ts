@@ -94,6 +94,8 @@ export interface Tools {
   dismiss_hazard(input: { n?: number; reason?: string; later?: boolean }): Promise<ToolResult<{ say: string }>>;
   /** Hazard step 5: "watch mode on/off". Only on a project where an admin allowed it. */
   set_watch_mode(input: { on: boolean }): Promise<ToolResult<{ on: boolean; say: string }>>;
+  /** Phase 7: opens the next photo and note the worker took with no signal (its room only if chosen then). skip leaves one for the supervisor. */
+  next_offline_capture(input: { skip?: boolean }): Promise<ToolResult<{ taken?: string; said?: string; photo?: boolean; room?: string | null; left: number; next?: string; say?: string }>>;
 }
 
 export type ToolName = keyof Tools;
@@ -101,5 +103,5 @@ export const TOOL_NAMES: readonly ToolName[] = [
   'find_location', 'confirm_location', 'find_asset', 'capture_evidence', 'search_documents',
   'find_open_items', 'draft_record', 'update_record', 'request_evidence', 'submit_for_review', 'get_my_tasks',
   'send_requested_photo', 'start_checklist', 'answer_checklist_step', 'submit_repair',
-  'check_area', 'report_hazard', 'dismiss_hazard', 'set_watch_mode',
+  'check_area', 'report_hazard', 'dismiss_hazard', 'set_watch_mode', 'next_offline_capture',
 ] as const;

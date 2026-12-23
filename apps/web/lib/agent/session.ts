@@ -33,6 +33,12 @@ export interface AgentState {
   };
   /** Watch mode: a possible hazard Safi saw while she was asking something else; she mentions it after (a few replies). */
   watchQueued?: { evidenceId: string; item: { suggestionId: string; hazardType: string; risk: string; reason: string }; turnsLeft: number };
+  /** Offline and sync: the offline capture Safi is filing with the worker now. */
+  offlineCapture?: { id: string; taken: string };
+  /** Offline captures the worker said to skip in this conversation (they stay for the supervisor). */
+  offlineSkipped?: string[];
+  /** How many waiting offline captures Safi already told the worker about. */
+  offlineTold?: number;
   /** The worker's latest photo, for a few replies: "check" in the reply after a photo still has it. */
   lastPhoto?: { evidenceId: string; turnsLeft: number };
   /** Watch mode: photos Safi already spoke about (at most one hazard per photo). */
